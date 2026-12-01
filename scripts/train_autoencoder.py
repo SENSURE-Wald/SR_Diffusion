@@ -1,18 +1,24 @@
-from torch.utils.data import DataLoader
-import torch
-from omegaconf import OmegaConf
-import lightning as L
-from lightning.pytorch import loggers as pl_loggers
 import argparse
 import pathlib
-import torchvision
-import friendlywords
-from opensr_model.autoencoder.autoencoder import AutoencoderKLLightning
-from opensr_model.data.DOP20Dataset import DOP20Dataset, MultiSpectralDataset, ImageDataset
-from omegaconf import DictConfig, ListConfig
-from omegaconf.nodes import AnyNode
-from omegaconf.base import ContainerMetadata
 from typing import Any
+
+import friendlywords
+import lightning as L
+import torch
+import torchvision
+from lightning.pytorch import loggers as pl_loggers
+from omegaconf import DictConfig, ListConfig, OmegaConf
+from omegaconf.base import ContainerMetadata
+from omegaconf.nodes import AnyNode
+from torch.utils.data import DataLoader
+
+from opensr_model.autoencoder.autoencoder import AutoencoderKLLightning
+from opensr_model.data.DOP20Dataset import (
+    DOP20Dataset,
+    ImageDataset,
+    MultiSpectralDataset,
+    create_split,
+)
 
 torch.serialization.add_safe_globals([DictConfig, ListConfig, AnyNode, ContainerMetadata, Any, dict])
 
@@ -49,7 +55,17 @@ if __name__ == "__main__":
         s2_dataset=s2_dataset, dop20_dataset=dop20_dataset, harmonizer_config=config.get("harmonizer", None)
     )
 
-    train_dataset, val_dataset = torch.utils.data.random_split(dataset, [0.9, 0.1])
+   # Use only the LR dataset for training and validation
+    train_lr_config_ = config.lr_config.copy()
+    val_lr_config_ = config.lr_config.copy()
+
+    # prepare for training
+    train_lr_config_.data_path = pathlib.Path(config.lr_config.data_path) / "train" / "s2"
+    train_dataset = MultiSpectralDataset(**train_lr_config_)
+
+    # prepare for validation
+    val_lr_config_.data_path = pathlib.Path(config.lr_config.data_path) / "val" / "s2"
+    val_dataset = MultiSpectralDataset(**val_lr_config_)
 
     train_dataloader = DataLoader(
         dataset=train_dataset,

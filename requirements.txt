@@ -4,6 +4,9 @@ pytorch-lightning>=2.2.0
 lightning>=2.2.0
 transformers>=4.41.0
 
+# Logging
+tensorboard
+
 # Geo
 geopandas==0.14.4
 rasterio==1.4.3

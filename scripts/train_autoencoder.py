@@ -55,17 +55,15 @@ if __name__ == "__main__":
         s2_dataset=s2_dataset, dop20_dataset=dop20_dataset, harmonizer_config=config.get("harmonizer", None)
     )
 
-   # Use only the LR dataset for training and validation
-    train_lr_config_ = config.lr_config.copy()
-    val_lr_config_ = config.lr_config.copy()
+    def create_s2_split(config, split):
+        config_ = config.copy()
 
-    # prepare for training
-    train_lr_config_.data_path = pathlib.Path(config.lr_config.data_path) / "train" / "s2"
-    train_dataset = MultiSpectralDataset(**train_lr_config_)
+        config_.data_path = pathlib.Path(config.data_path) / split / "s2"
 
-    # prepare for validation
-    val_lr_config_.data_path = pathlib.Path(config.lr_config.data_path) / "val" / "s2"
-    val_dataset = MultiSpectralDataset(**val_lr_config_)
+        return MultiSpectralDataset(**config_)
+
+    val_dataset = create_s2_split(s2_dataset_config, "val")
+    train_dataset = create_s2_split(s2_dataset_config, "train")
 
     train_dataloader = DataLoader(
         dataset=train_dataset,

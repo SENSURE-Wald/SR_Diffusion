@@ -2,7 +2,7 @@ import argparse
 
 import lightning as L
 
-from benchmark.config_loader import SetupConfigLoader
+from benchmark.config_loader import ConfigLoader
 from benchmark.data_preparator import DataPreparator
 from benchmark.open_sr_strategy import OpenSRStrategy
 from benchmark.swin2sr_strategy import Swin2SRStrategy
@@ -38,9 +38,11 @@ def main():
 
     # Load configuration
     print(f"[Benchmark] Loading setup config: {arguments.config}", flush=True)
-    config_loader = SetupConfigLoader(arguments.config)
-    print(f"[Benchmark] Setting random seed: {config_loader.testing_config.seed}", flush=True)
-    L.seed_everything(config_loader.testing_config.seed, workers=True)
+    config_loader = ConfigLoader(arguments.config)
+    config_loader.load()
+    config = config_loader.yaml
+    print(f"[Benchmark] Setting random seed: {config.testing_config.seed}", flush=True)
+    L.seed_everything(config.testing_config.seed, workers=True)
 
     # Prepare data
     print("[Benchmark] Preparing test data...", flush=True)
@@ -59,7 +61,7 @@ def main():
             2: ("Swin2SR", arguments.swin2sr_config),
         }[choice]
         print(f"[Benchmark] Starting {model_name} with config: {config_path}", flush=True)
-        strategy = choose_strategy(choice, data_loader, arguments, config_loader.testing_config)
+        strategy = choose_strategy(choice, data_loader, arguments, config.testing_config)
         results = Context(strategy).execute_strategy()
         print(f"[Benchmark] {model_name} completed. Results: {results}", flush=True)
 

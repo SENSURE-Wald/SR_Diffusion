@@ -608,7 +608,7 @@ class AutoencoderKLLightning(L.LightningModule):
         return self.model(input, sample_posterior)
 
     def _sample(self, batch, sample_posterior=True, phase: str = "train"):
-        _, hr = batch
+        hr = batch
         output, posterior = self(hr, sample_posterior)
 
         rec_loss = self.loss(hr, output)
@@ -637,7 +637,7 @@ class AutoencoderKLLightning(L.LightningModule):
         return self.kl_loss_weight if self.global_step > self.kl_warmup_steps else 0
 
     def training_step(self, batch, _, sample_posterior=True):
-        _, hr = batch
+        hr = batch
         opt_ae, opt_disc = self.optimizers()
         self.toggle_optimizer(opt_ae)
         output, posterior = self(hr, sample_posterior)
@@ -670,7 +670,7 @@ class AutoencoderKLLightning(L.LightningModule):
 
     def validation_step(self, batch, _, sample_posterior=True):
         """
-        _, hr = batch
+        hr = batch
         output, posterior = self(hr, sample_posterior=sample_posterior)
         rec_loss = self.loss(hr, output)
         kl_loss = self.kl_weight_warmed * posterior.kl().mean()
@@ -690,7 +690,7 @@ class AutoencoderKLLightning(L.LightningModule):
         self.log(f"val/posterior_std", posterior.std.mean(), on_step=True, on_epoch=True, prog_bar=True, logger=True)
         self.logger.experiment.add_image("val/images", grid, self.current_epoch)
         """
-        _, hr = batch
+        hr = batch
         output, posterior = self(hr, sample_posterior=sample_posterior)
         _, log_dict_ae = self.loss(
             hr, output, posterior, 0, self.global_step, last_layer=self.get_last_layer(), split="val"

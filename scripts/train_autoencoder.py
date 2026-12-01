@@ -13,12 +13,7 @@ from omegaconf.nodes import AnyNode
 from torch.utils.data import DataLoader
 
 from opensr_model.autoencoder.autoencoder import AutoencoderKLLightning
-from opensr_model.data.DOP20Dataset import (
-    DOP20Dataset,
-    ImageDataset,
-    MultiSpectralDataset,
-    create_split,
-)
+from opensr_model.data.DOP20Dataset import MultiSpectralDataset
 
 torch.serialization.add_safe_globals([DictConfig, ListConfig, AnyNode, ContainerMetadata, Any, dict])
 
@@ -26,7 +21,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
     parser.add_argument("-l", "--load", type=pathlib.Path)
-    parser.add_argument("-c", "--config", type=pathlib.Path, default="opensr_model/configs/config_dop20.yaml")
+    parser.add_argument("-c", "--config", type=pathlib.Path, default="opensr_model/configs/config_autoencoder_s2.yaml")
     args = parser.parse_args()
     log_name = pathlib.Path(str(args.config.name).split(".")[0] + "_" + friendlywords.generate(2, separator="-"))
 
@@ -44,17 +39,6 @@ if __name__ == "__main__":
         ddconfig, embed_dim, loss=reconstruction_loss, learning_rate=training_config.learning_rate
     )
 
-    dataset_config = config.dataset_config
-    s2_dataset_config = dataset_config.lr_dataset
-    s2_dataset = MultiSpectralDataset(**s2_dataset_config)
-
-    dop20_dataset_config = dataset_config.hr_dataset
-    dop20_dataset = ImageDataset(**dop20_dataset_config)
-
-    dataset = DOP20Dataset(
-        s2_dataset=s2_dataset, dop20_dataset=dop20_dataset, harmonizer_config=config.get("harmonizer", None)
-    )
-
     def create_s2_split(config, split):
         config_ = config.copy()
 
@@ -62,8 +46,8 @@ if __name__ == "__main__":
 
         return MultiSpectralDataset(**config_)
 
-    val_dataset = create_s2_split(s2_dataset_config, "val")
-    train_dataset = create_s2_split(s2_dataset_config, "train")
+    val_dataset = create_s2_split(config.dataset_config.lr_dataset, "val")
+    train_dataset = create_s2_split(config.dataset_config.lr_dataset, "train")
 
     train_dataloader = DataLoader(
         dataset=train_dataset,
@@ -98,10 +82,10 @@ if __name__ == "__main__":
         weights_only=False,
     )
 
-    lr, hr = train_dataset[0]
-    output, _ = model(hr.unsqueeze(0))
+    image = train_dataset[0]
+    output, _ = model(image.unsqueeze(0))
     output = output.clamp(0, 1).detach().cpu()
-    print(output[0].shape, hr.shape)
+    print(output[0].shape, image.shape)
     image = torchvision.transforms.ToPILImage()(output[0])
     image.save("foo.png")
     """

@@ -77,7 +77,7 @@ def build_module(
         validation_sampling_steps=int(validation.get("sampling_steps", 100)),
         validation_sampling_eta=float(validation.get("sampling_eta", 0.95)),
         validation_sampling_temperature=float(validation.get("temperature", 1.0)),
-        validation_seed=int(validation.get("seed", int(config.seed))),
+        validation_seed=int(validation.get("seed", config.training_config.get("seed", 42))),
         validation_use_ema=bool(validation.get("use_ema", True)),
         validation_detail_crop_size=int(validation.get("detail_crop_size", 64)),
     )

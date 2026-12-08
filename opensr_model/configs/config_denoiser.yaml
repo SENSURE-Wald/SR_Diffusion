@@ -1,5 +1,5 @@
 # Run from SR_Diffusion; paths are relative to that working directory.
-# Supply --autoencoder STAGE1.ckpt or --pretrained FULL_MODEL.ckpt.
+# Set model.autoencoder_checkpoint or model.pretrained_checkpoint below.
 run_dir: logs/denoiser
 resume_checkpoint: null
 model:
@@ -59,7 +59,8 @@ model:
       cond_stage_key: LR_image
 
 # Each root contains train/s2, val/s2, test/s2 or train/dop, val/dop, test/dop.
-# Existing dataset Resize is used; LR dimensions are divisible by 8 for the UNet.
+# Existing dataset Resize is used; the UNet pads latents internally as needed
+# and crops its prediction before diffusion loss and sampling updates.
 # gain/clamp follow the existing dataset defaults; verify against your image units.
 dataset_config:
   type: paired
@@ -78,20 +79,25 @@ dataset_config:
     image_size: [400, 400]
     gain: 1
 
+# DataLoader settings and random seed for train_denoiser.
 training_config:
   batch_size: 6
   val_batch_size: 1
-  learning_rate: 0.0001
   shuffle: true
   pin_memory: false
   num_workers: 32
-  accelerator: auto
-  device: 1
-  epochs: 42
   seed: 10
 
-# Optimizer, validation, logging and checkpoint options for train_denoiser.
+# Passed directly to the Lightning Trainer.
+trainer:
+  accelerator: auto
+  devices: 1
+  max_epochs: 42
+
+# Optimizer, scheduler and validation options for DiffusionTrainingModule.
 training:
+  optimizer:
+    learning_rate: 0.0001
   scheduler:
     name: plateau
     patience: 10

@@ -43,7 +43,7 @@ model:
 
     # Denoising UNet Settings
     cond_stage_config:
-      image_size: 96
+      image_size: 100
       in_channels: 8
       model_channels: 160
       out_channels: 4
@@ -64,28 +64,27 @@ model:
 dataset_config:
   type: paired
   lr_dataset:
-    data_path: data/DOP20
-    channels: [3, 2, 1]
-    rgb_channels: [0, 1, 2]
-    file_type: npy
-    image_size: [96, 96]
+    data_path: "/big_storage/data/dop/HE/s2"
+    channels: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    rgb_channels: [3, 2, 1]
+    file_type: "tif"
+    image_size: [100, 100]
     gain: 3
-    clamp: true
+
   hr_dataset:
-    data_path: data/DOP20
-    channels: [0, 1, 2]
-    rgb_channels: [0, 1, 2]
-    file_type: npy
-    image_size: [384, 384]
-    gain: 1.0
+    data_path: "/big_storage/data/dop/HE/dop_h"
+    file_type: "tif"
+    channels: [0, 1, 2, 3]
+    image_size: [400, 400]
+    gain: 1
 
 training_config:
-  batch_size: 4
+  batch_size: 6
   val_batch_size: 1
-  learning_rate: 0.0000045
+  learning_rate: 0.0001
   shuffle: true
   pin_memory: false
-  num_workers: 4
+  num_workers: 32
   accelerator: auto
   device: 1
   epochs: 42

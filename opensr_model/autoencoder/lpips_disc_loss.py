@@ -70,7 +70,8 @@ class LPIPSWithDiscriminator(nn.Module):
     ):
         rec_loss = torch.abs(inputs.contiguous() - reconstructions.contiguous())
         if self.perceptual_weight > 0:
-            p_loss = self.perceptual_loss(inputs.contiguous(), reconstructions.contiguous())
+            # LPIPS uses RGB; pixel reconstruction and the discriminator use all bands.
+            p_loss = self.perceptual_loss(inputs[:, :3].contiguous(), reconstructions[:, :3].contiguous())
             rec_loss = rec_loss + self.perceptual_weight * p_loss
 
         nll_loss = rec_loss / torch.exp(self.logvar) + self.logvar

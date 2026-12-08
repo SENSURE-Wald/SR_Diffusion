@@ -83,11 +83,15 @@ if __name__ == "__main__":
     )
 
     image = train_dataset[0]
-    output, _ = model(image.unsqueeze(0))
+    model.eval()
+    with torch.no_grad():
+        output, _ = model(image.unsqueeze(0).to(model.device))
     output = output.clamp(0, 1).detach().cpu()
     print(output[0].shape, image.shape)
-    image = torchvision.transforms.ToPILImage()(output[0])
+    image = torchvision.transforms.ToPILImage()(output[0, :3])
     image.save("foo.png")
+    if output.shape[1] == 4:
+        torchvision.transforms.ToPILImage()(output[0, 3:4]).save("foo_nir.png")
     """
     optimizer = torch.optim.AdamW(model.parameters(), lr=training_config.learning_rate)
 

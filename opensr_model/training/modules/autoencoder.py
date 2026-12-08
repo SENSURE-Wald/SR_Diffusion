@@ -27,6 +27,8 @@ from .metrics import (
 from .optim import build_scheduler
 
 
+# Alternative implementation: not used by scripts/train_autoencoder.py.
+# That entrypoint uses autoencoder.autoencoder.AutoencoderKLLightning.
 class AutoencoderTrainingModule(pl.LightningModule):
     """Train the repository's exact autoencoder without modifying inference code.
 

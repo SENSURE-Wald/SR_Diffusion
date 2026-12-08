@@ -699,8 +699,11 @@ class AutoencoderKLLightning(L.LightningModule):
             hr, output, posterior, 1, self.global_step, last_layer=self.get_last_layer(), split="val"
         )
         images = torch.cat([hr[:4], output[:4]])
-        grid = torchvision.utils.make_grid(images, nrow=hr.size()[0])
+        grid = torchvision.utils.make_grid(images[:, :3], nrow=hr.size()[0])
         self.logger.experiment.add_image("val/images", grid, self.current_epoch)
+        if images.shape[1] == 4:
+            nir_grid = torchvision.utils.make_grid(images[:, 3:4], nrow=hr.size()[0])
+            self.logger.experiment.add_image("val/nir", nir_grid, self.current_epoch)
 
         self.log("val/rec_loss", log_dict_ae["val/rec_loss"])
         self.log_dict(log_dict_ae)

@@ -26,8 +26,8 @@ first_stage_config:
   double_z: true
   z_channels: 4
   resolution: 400
-  in_channels: 3
-  out_ch: 3
+  in_channels: 4
+  out_ch: 4
   ch: 128
   ch_mult: [1, 2, 4]
   num_res_blocks: 2
@@ -39,6 +39,7 @@ first_stage_config:
     kl_weight: 0.00001
     disc_start: 50001
     disc_weight: 0.5
+    disc_in_channels: 4
 
 # Denoising UNet Settings
 cond_stage_config:
@@ -54,10 +55,10 @@ cond_stage_config:
 dataset_config:
   type: "single"
   lr_dataset: 
-    data_path: "data/DOP20/s2_tiles_all"
-    channels: [3, 2, 1]
+    data_path: "/big_storage/data/dop/HE/s2"
+    channels: [3, 2, 1, 7]
     rgb_channels: [0, 1, 2]
-    file_type: "npy"
+    file_type: "tif"
     image_size: [100, 100]
     scaling: 3000
 

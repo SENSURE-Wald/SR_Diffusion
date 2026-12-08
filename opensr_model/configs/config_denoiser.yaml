@@ -27,8 +27,8 @@ model:
       double_z: true
       z_channels: 4
       resolution: 384
-      in_channels: 3
-      out_ch: 3
+      in_channels: 4
+      out_ch: 4
       ch: 128
       ch_mult: [1, 2, 4]
       num_res_blocks: 2
@@ -66,8 +66,8 @@ dataset_config:
   type: paired
   lr_dataset:
     data_path: "/big_storage/data/dop/HE/s2"
-    channels: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    rgb_channels: [3, 2, 1]
+    channels: [3, 2, 1, 7]
+    rgb_channels: [0, 1, 2]
     file_type: "tif"
     image_size: [100, 100]
     gain: 3
@@ -108,7 +108,7 @@ logging:
   type: tensorboard
   images:
     enabled: true
-    nir_band: null
+    nir_band: 3
 checkpoint:
   monitor: val/loss
   mode: min

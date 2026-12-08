@@ -1,6 +1,6 @@
 from omegaconf import OmegaConf
 
-from opensr_model.training.cli import load_training_config
+from opensr_model.training.runtime.config import load_training_config
 
 
 class ConfigLoader:
@@ -16,6 +16,6 @@ class OpenSRTrainingConfigLoader(ConfigLoader):
         super().__init__(config_path)
 
     def load(self):
-        load_training_config(
+        self.yaml = load_training_config(
             self.config_path,
         )

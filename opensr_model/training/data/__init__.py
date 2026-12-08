@@ -1,32 +1,5 @@
-"""TACO catalogs, paired datasets, and data modules."""
+"""Adapters for existing paired datasets and DataLoaders."""
 
-from .taco import (
-    InvalidPairError,
-    OpenSRDataModule,
-    TACO_SUFFIX,
-    TACO_SUFFIXES,
-    TacoPairedDataset,
-    TacoSampleRecord,
-    resolve_taco_paths,
-    scan_taco_catalog,
-    split_taco_records,
-)
+from .paired import LoaderDataModule, OpenSRPairAdapter
 
-__all__ = [
-    "InvalidPairError",
-    "OpenSRDataModule",
-    "TACO_SUFFIX",
-    "TACO_SUFFIXES",
-    "TacoPairedDataset",
-    "TacoSampleRecord",
-    "resolve_taco_paths",
-    "scan_taco_catalog",
-    "split_taco_records",
-]
-
-
-def __getattr__(name):
-    # Older benchmark scripts imported private helpers from the former data.py.
-    from . import taco
-
-    return getattr(taco, name)
+__all__ = ["LoaderDataModule", "OpenSRPairAdapter"]

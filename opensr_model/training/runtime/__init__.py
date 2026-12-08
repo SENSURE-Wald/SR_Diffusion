@@ -1,1 +1,1 @@
-"""Configuration, checkpoints, logging callbacks, and provenance."""
+"""Configuration, training builders, checkpoints and logging callbacks."""

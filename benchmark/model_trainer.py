@@ -1,4 +1,4 @@
-from opensr_model.training.cli import run_training
+from scripts.train_denoiser import run_training
 
 
 class ModelTrainer:
@@ -15,11 +15,9 @@ class OpenSRModelTrainer(ModelTrainer):
         run_training(
             config=self.config_loader.yaml,
             validate_only=False,
-            prepare_only=False,
-            seed_everything=False
-        )   
+        )
 
-# look opensr_model/training/cli.py run_training()
+# Training is shared with scripts/train_denoiser.py.
 class Swin2SRModelTrainer(ModelTrainer):
     def __init__(self, model, config_loader, data_loader):
         super().__init__(model, config_loader, data_loader)

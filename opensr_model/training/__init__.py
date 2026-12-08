@@ -1,20 +1,21 @@
 """Additive PyTorch Lightning training support for OpenSR."""
 
+from .data import LoaderDataModule, OpenSRPairAdapter
 from .modules.autoencoder import AutoencoderTrainingModule
-from .data import OpenSRDataModule
 from .modules.diffusion import DiffusionTrainingModule
 
 __all__ = [
     "AutoencoderTrainingModule",
     "DiffusionTrainingModule",
-    "OpenSRDataModule",
+    "LoaderDataModule",
+    "OpenSRPairAdapter",
 ]
 
 
 def _install_legacy_imports():
     """Keep existing scripts and pickled class references working after moves."""
-    from importlib import import_module
     import sys
+    from importlib import import_module
 
     for old, new in {
         "autoencoder_module": "modules.autoencoder",

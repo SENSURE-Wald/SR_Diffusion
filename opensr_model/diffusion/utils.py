@@ -847,7 +847,7 @@ class LitEma(nn.Module):
 
         one_minus_decay = 1.0 - decay
 
-        with True:
+        with torch.no_grad():
             m_param = dict(model.named_parameters())
             shadow_params = dict(self.named_buffers())
 

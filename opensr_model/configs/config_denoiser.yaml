@@ -1,0 +1,111 @@
+# Run from SR_Diffusion; paths are relative to that working directory.
+# Supply --autoencoder STAGE1.ckpt or --pretrained FULL_MODEL.ckpt.
+run_dir: logs/denoiser
+resume_checkpoint: null
+model:
+  pretrained_checkpoint: null
+  autoencoder_checkpoint: null
+  allow_random_first_stage: false
+  architecture_config:
+    apply_normalization: False
+    ckpt_version: "opensr-ldsr_dop20_v1_0_0.ckpt"
+    encode_conditioning: True
+
+    # Diffusion and Sampling Settings
+    denoiser_settings:
+      linear_start: 0.0001 # noise start
+      linear_end: 0.0155 # noise end
+      timesteps: 1000 # Timesteps model was trained on - always 1k
+      parameterization: "eps" # ["eps" or "x0"]
+      sampling_eta: 0.95 # 0. to 1. -> 1 is more deterministic
+      sampling_temperature: 1.0 # 0. to 1.
+      sampling_steps: 100 # No of DDIM sampling steps
+
+    # Autoencoder Settings
+    first_stage_config:
+      embed_dim: 4
+      double_z: true
+      z_channels: 4
+      resolution: 384
+      in_channels: 3
+      out_ch: 3
+      ch: 128
+      ch_mult: [1, 2, 4]
+      num_res_blocks: 2
+      attn_resolutions: []
+      dropout: 0.0
+      kl_loss_weight: 0.000001
+      kl_warmup_steps: 100000
+      loss_config:
+        kl_weight: 0.00001
+        disc_start: 50001
+        disc_weight: 0.5
+
+    # Denoising UNet Settings
+    cond_stage_config:
+      image_size: 96
+      in_channels: 8
+      model_channels: 160
+      out_channels: 4
+      num_res_blocks: 2
+      attention_resolutions: [16, 8]
+      channel_mult: [1, 2, 2, 4]
+      num_head_channels: 32
+
+    other:
+      concat_mode: true
+      cond_stage_trainable: false
+      first_stage_key: image
+      cond_stage_key: LR_image
+
+# Each root contains train/s2, val/s2, test/s2 or train/dop, val/dop, test/dop.
+# Existing dataset Resize is used; LR dimensions are divisible by 8 for the UNet.
+# gain/clamp follow the existing dataset defaults; verify against your image units.
+dataset_config:
+  type: paired
+  lr_dataset:
+    data_path: data/DOP20
+    channels: [3, 2, 1]
+    rgb_channels: [0, 1, 2]
+    file_type: npy
+    image_size: [96, 96]
+    gain: 3
+    clamp: true
+  hr_dataset:
+    data_path: data/DOP20
+    channels: [0, 1, 2]
+    rgb_channels: [0, 1, 2]
+    file_type: npy
+    image_size: [384, 384]
+    gain: 1.0
+
+training_config:
+  batch_size: 4
+  val_batch_size: 1
+  learning_rate: 0.0000045
+  shuffle: true
+  pin_memory: false
+  num_workers: 4
+  accelerator: auto
+  device: 1
+  epochs: 42
+  seed: 10
+
+# Optimizer, validation, logging and checkpoint options for train_denoiser.
+training:
+  scheduler:
+    name: plateau
+    patience: 10
+  validation:
+    num_samples: 4
+    sampling_steps: 100
+logging:
+  type: tensorboard
+  images:
+    enabled: true
+    nir_band: null
+checkpoint:
+  monitor: val/loss
+  mode: min
+  save_top_k: 1
+  save_last: true

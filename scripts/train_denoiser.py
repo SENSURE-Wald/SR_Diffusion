@@ -9,11 +9,15 @@ train_autoencoder.py. --load resumes a full Lightning training checkpoint;
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import pytorch_lightning as pl
 import torch
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig, ListConfig, OmegaConf
+from omegaconf.base import ContainerMetadata, Metadata
+from omegaconf.nodes import AnyNode
 from torch.utils.data import DataLoader
 
 from opensr_model.data.DOP20Dataset import create_dop_dataset_splits
@@ -30,7 +34,14 @@ from opensr_model.training.runtime.config import (
     load_training_config,
     save_resolved_config,
 )
-from opensr_model.training.runtime.provenance import ProvenanceCallback
+
+# from opensr_model.training.runtime.provenance import ProvenanceCallback
+
+torch.serialization.add_safe_globals([
+    DictConfig, ListConfig, AnyNode, ContainerMetadata, Any, dict,
+    # Additional metadata and loss stored in the stage-1 Lightning checkpoint.
+    Metadata, defaultdict, int, list, torch.nn.L1Loss,
+])
 
 
 def build_datamodule(config: DictConfig, model_config: DictConfig) -> LoaderDataModule:

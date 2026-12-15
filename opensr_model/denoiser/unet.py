@@ -778,15 +778,11 @@ class UNetModel(nn.Module):
         Returns:
             torch.Tensor: An [N x C x ...] Tensor of outputs.
         """
-        # Concat conditioning is already part of x, so both latent and
-        # conditioning receive identical padding. Keep the public output shape
-        # unchanged: diffusion losses and sampling updates only see real pixels.
-        original_size = x.shape[-2:] if x.ndim == 4 else None
-        if original_size is not None:
-            multiple = 2 ** (len(self.channel_mult) - 1)
-            pad_h, pad_w = (-size % multiple for size in original_size)
-            if pad_h or pad_w:
-                x = torch.nn.functional.pad(x, (0, pad_w, 0, pad_h), mode="replicate")
+        # print("aaa")
+        # print(x.shape)
+        # print(timesteps.shape)
+        # print("aaa")
+        # 1 + "a"
 
         # Check if y is specified only if the model is class-conditional
         assert (y is not None) == (
@@ -830,9 +826,6 @@ class UNetModel(nn.Module):
 
         # Return the output tensor or the codebook ID predictions if specified
         if self.predict_codebook_ids:
-            output = self.id_predictor(h)
+            return self.id_predictor(h)
         else:
-            output = self.out(h)
-        if original_size is not None:
-            output = output[..., :original_size[0], :original_size[1]]
-        return output
+            return self.out(h)

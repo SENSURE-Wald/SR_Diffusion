@@ -26,7 +26,6 @@ def _install_legacy_imports():
         "callbacks": "runtime.callbacks",
         "checkpoints": "runtime.checkpoints",
         "config": "runtime.config",
-        "provenance": "runtime.provenance",
     }.items():
         module = import_module(f".{new}", __name__)
         sys.modules[f"{__name__}.{old}"] = module

@@ -55,7 +55,7 @@ cond_stage_config:
 dataset_config:
   type: "single"
   lr_dataset: 
-    data_path: "/big_storage/data/dop/HE/s2"
+    data_path: "/big_storage/data/dop/HE"
     channels: [3, 2, 1, 7]
     rgb_channels: [0, 1, 2]
     file_type: "tif"
@@ -68,7 +68,7 @@ training_config:
   shuffle: True
   pin_memory: False
   num_workers: 64
-  device: [1, 2]
+  device: [0]
   epochs: 42
   seed: 10
 

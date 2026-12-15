@@ -39,15 +39,15 @@ if __name__ == "__main__":
         ddconfig, embed_dim, loss=reconstruction_loss, learning_rate=training_config.learning_rate
     )
 
-    def create_s2_split(config, split):
+    def create_dop_split(config, split):
         config_ = config.copy()
 
-        config_.data_path = pathlib.Path(config.data_path) / split / "s2"
+        config_.data_path = pathlib.Path(config.data_path) / split / "dop"
 
         return MultiSpectralDataset(**config_)
 
-    val_dataset = create_s2_split(config.dataset_config.lr_dataset, "val")
-    train_dataset = create_s2_split(config.dataset_config.lr_dataset, "train")
+    val_dataset = create_dop_split(config.dataset_config.lr_dataset, "val")
+    train_dataset = create_dop_split(config.dataset_config.lr_dataset, "train")
 
     train_dataloader = DataLoader(
         dataset=train_dataset,

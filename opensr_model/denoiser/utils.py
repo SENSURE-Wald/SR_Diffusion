@@ -1089,12 +1089,13 @@ class Upsample(nn.Module):
                 dims, self.channels, self.out_channels, 3, padding=padding
             )
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor, *, size: tuple[int, ...] | None = None):
         """
         Apply upsampling to the input tensor.
 
         Args:
             x (torch.Tensor): The input tensor to upsample.
+            size: Target spatial shape. Defaults to doubling the spatial axes.
 
         Returns:
             torch.Tensor: The upsampled tensor.
@@ -1102,7 +1103,9 @@ class Upsample(nn.Module):
         # Ensure that the input tensor has the correct number of channels
         assert x.shape[1] == self.channels
         # Upsample the input tensor using nearest-neighbor interpolation
-        if self.dims == 3:
+        if size is not None:
+            x = F.interpolate(x, size=size, mode="nearest")
+        elif self.dims == 3:
             x = F.interpolate(
                 x, (x.shape[2], x.shape[3] * 2, x.shape[4] * 2), mode="nearest"
             )

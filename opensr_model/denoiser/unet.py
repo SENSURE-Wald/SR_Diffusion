@@ -1,3 +1,4 @@
+from functools import partial
 from typing import List, Optional, Set, Tuple, Union
 
 import torch
@@ -113,7 +114,7 @@ class ResBlock(TimestepBlock):
         else:
             self.skip_connection = conv_nd(dims, channels, self.out_channels, 1)
 
-    def forward(self, x: torch.Tensor, emb: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, emb: torch.Tensor, *, upsample_size=None) -> torch.Tensor:
         """
         Apply the block to a Tensor, conditioned on a timestep embedding.
 
@@ -124,17 +125,21 @@ class ResBlock(TimestepBlock):
         Returns:
             torch.Tensor: An [N x C x ...] Tensor of outputs.
         """
-        return checkpoint(
-            self._forward, (x, emb), self.parameters(), self.use_checkpoint
-        )
+        # Keep the spatial size out of the checkpoint's tensor arguments.
+        forward = partial(self._forward, upsample_size=upsample_size)
+        return checkpoint(forward, (x, emb), self.parameters(), self.use_checkpoint)
 
-    def _forward(self, x: torch.Tensor, emb: torch.Tensor) -> torch.Tensor:
+    def _forward(self, x: torch.Tensor, emb: torch.Tensor, *, upsample_size=None) -> torch.Tensor:
         if self.updown:
             # up/downsampling in skip connection
             in_rest, in_conv = self.in_layers[:-1], self.in_layers[-1]
             h = in_rest(x)
-            h = self.h_upd(h)
-            x = self.x_upd(x)
+            if isinstance(self.h_upd, Upsample):
+                h = self.h_upd(h, size=upsample_size)
+                x = self.x_upd(x, size=upsample_size)
+            else:
+                h = self.h_upd(h)
+                x = self.x_upd(x)
             h = in_conv(h)
         else:
             h = self.in_layers(x)
@@ -363,7 +368,8 @@ class TimestepEmbedSequential(nn.Sequential, TimestepBlock):
     """
 
     def forward(
-        self, x: torch.Tensor, emb: torch.Tensor, context: Optional[torch.Tensor] = None
+        self, x: torch.Tensor, emb: torch.Tensor, context: torch.Tensor | None = None,
+        *, upsample_size: tuple[int, ...] | None = None,
     ) -> torch.Tensor:
         """
         Apply the sequential module to the input tensor.
@@ -372,12 +378,17 @@ class TimestepEmbedSequential(nn.Sequential, TimestepBlock):
             x (torch.Tensor): The input tensor.
             emb (torch.Tensor): The timestep embedding tensor.
             context (torch.Tensor, optional): The context tensor. Defaults to None.
+            upsample_size: Spatial shape of the next skip connection, if present.
 
         Returns:
             torch.Tensor: The output tensor.
         """
         for layer in self:
-            if isinstance(layer, TimestepBlock):
+            if isinstance(layer, Upsample):
+                x = layer(x, size=upsample_size)
+            elif isinstance(layer, ResBlock) and isinstance(layer.h_upd, Upsample):
+                x = layer(x, emb, upsample_size=upsample_size)
+            elif isinstance(layer, TimestepBlock):
                 x = layer(x, emb)
             elif isinstance(layer, SpatialTransformer):
                 x = layer(x, context)
@@ -818,8 +829,10 @@ class UNetModel(nn.Module):
             # hidden state from the input blocks
             h = th.cat([h, hs.pop()], dim=1)
 
-            # Pass the concatenated tensor through the current output block
-            h = module(h, emb, context)
+            # Strided downsampling can round odd sizes. Match the next skip
+            # before the upsampler's convolution (e.g. 13 -> 25, not 26).
+            next_size = hs[-1].shape[2:] if hs else None
+            h = module(h, emb, context, upsample_size=next_size)
 
         # Convert the output tensor to the same data type as the input tensor
         h = h.type(x.dtype)

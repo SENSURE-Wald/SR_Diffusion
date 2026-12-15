@@ -51,6 +51,32 @@ def nonlinearity(x: torch.Tensor) -> torch.Tensor:
     return output_tensor
 
 
+class SpatialLinear(nn.Module):
+    """Learn a separable resize shared across channels, starting at bilinear interpolation."""
+
+    def __init__(self, in_size: int, out_size: int):
+        super().__init__()
+        self.width = nn.Linear(in_size, out_size, bias=False)
+        self.height = nn.Linear(in_size, out_size, bias=False)
+
+        # Resize the 1D basis vectors to get the interpolation matrix. Each
+        # axis starts with the same weights but learns independently.
+        with torch.no_grad():
+            basis = torch.eye(in_size).unsqueeze(0)
+            weights = torch.nn.functional.interpolate(
+                basis, size=out_size, mode="linear", align_corners=False
+            ).squeeze(0).T
+            self.width.weight.copy_(weights)
+            self.height.weight.copy_(weights)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        size = self.width.in_features
+        if x.shape[-2:] != (size, size):
+            raise ValueError(f"SpatialLinear expected {size}x{size} features, got {tuple(x.shape[-2:])}")
+        x = self.width(x)
+        return self.height(x.transpose(-1, -2)).transpose(-1, -2).contiguous()
+
+
 class Downsample(nn.Module):
     def __init__(self, in_channels: int, with_conv: bool):
         """

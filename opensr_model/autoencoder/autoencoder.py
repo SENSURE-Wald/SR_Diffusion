@@ -536,7 +536,6 @@ class AutoencoderKL(nn.Module):
         """
         # Encoder's output
         h = self.encoder(x)
-        print(h.shape)
 
         # Convert encoder's output to Gaussian parameters
         moments = self.quant_conv(h)

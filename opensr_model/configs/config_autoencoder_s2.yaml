@@ -25,8 +25,7 @@ first_stage_config:
   embed_dim: 4
   double_z: true
   z_channels: 4
-  linear_latent_size: 32
-  resolution: 100
+  resolution: 400
   in_channels: 4
   out_ch: 4
   ch: 128

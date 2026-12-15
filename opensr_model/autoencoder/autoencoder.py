@@ -1,4 +1,4 @@
-from typing import Optional, Tuple
+from typing import Tuple
 
 import numpy as np
 import torch
@@ -7,22 +7,7 @@ import lightning as L
 import torchvision
 
 from opensr_model.autoencoder.lpips_disc_loss import LPIPSWithDiscriminator
-from opensr_model.autoencoder.utils import (
-    Downsample, Normalize, ResnetBlock, SpatialLinear, Upsample, make_attn, nonlinearity,
-)
-
-
-def _projection_size(resolution: int, num_levels: int, latent_size: int) -> int:
-    """Return the size immediately before the final, learned downsampling step."""
-    if num_levels < 2:
-        raise ValueError("linear_latent_size requires at least two ch_mult levels")
-    factor = 2 ** (num_levels - 2)
-    if resolution % factor:
-        raise ValueError(f"resolution must be divisible by {factor} before the linear projection")
-    size = resolution // factor
-    if type(latent_size) is not int or not 0 < latent_size < size:
-        raise ValueError(f"linear_latent_size must be a positive integer smaller than {size}")
-    return size
+from opensr_model.autoencoder.utils import Downsample, Normalize, ResnetBlock, Upsample, make_attn, nonlinearity
 
 
 class Encoder(nn.Module):
@@ -39,7 +24,6 @@ class Encoder(nn.Module):
         resolution: int,
         z_channels: int,
         double_z: bool = True,
-        linear_latent_size: Optional[int] = None,
         use_linear_attn: bool = False,
         attn_type: str = "vanilla",
         **ignorekwargs: dict,
@@ -58,7 +42,6 @@ class Encoder(nn.Module):
             dropout (float, optional): Dropout rate to use in ResNet blocks. Defaults to 0.0.
             resamp_with_conv (bool, optional): Whether to use convolution for downsampling. Defaults to True.
             double_z (bool, optional): If True, output channels will be doubled for 'z'. Defaults to True.
-            linear_latent_size: Replace the final downsampling with a learned projection to this side length.
             use_linear_attn (bool, optional): If True, linear attention will be used. Overrides 'attn_type'. Defaults to False.
             attn_type (str, optional): Type of attention mechanism. Options are "vanilla" or "linear". Defaults to "vanilla".
             ignorekwargs (dict): Ignore extra keyword arguments.
@@ -87,9 +70,6 @@ class Encoder(nn.Module):
 
         # Downsampling with residual blocks and optionally attention
         curr_res = resolution
-        self.linear_latent_size = linear_latent_size
-        if linear_latent_size is not None:
-            _projection_size(resolution, self.num_resolutions, linear_latent_size)
         in_ch_mult = (1,) + tuple(ch_mult)
         self.in_ch_mult = in_ch_mult
         self.down = nn.ModuleList()
@@ -113,10 +93,7 @@ class Encoder(nn.Module):
             down = nn.Module()
             down.block = block
             down.attn = attn
-            if linear_latent_size is not None and i_level == self.num_resolutions - 2:
-                down.downsample = SpatialLinear(curr_res, linear_latent_size)
-                curr_res = linear_latent_size
-            elif i_level != self.num_resolutions - 1:
+            if i_level != self.num_resolutions - 1:
                 down.downsample = Downsample(block_in, resamp_with_conv)
                 curr_res = curr_res // 2
             self.down.append(down)
@@ -157,11 +134,6 @@ class Encoder(nn.Module):
         Returns:
         Transformed tensor after passing through the Encoder.
         """
-
-        if self.linear_latent_size is not None and x.shape[-2:] != (self.resolution, self.resolution):
-            raise ValueError(
-                f"Linear projection requires {self.resolution}x{self.resolution} input, got {tuple(x.shape[-2:])}"
-            )
 
         # timestep embedding (if needed in the next Diffusion runs!)
         temb = None
@@ -208,7 +180,6 @@ class Decoder(nn.Module):
         z_channels: int,
         give_pre_end: bool = False,
         tanh_out: bool = False,
-        linear_latent_size: Optional[int] = None,
         use_linear_attn: bool = False,
         attn_type: str = "vanilla",
         **ignorekwargs: dict,
@@ -231,7 +202,6 @@ class Decoder(nn.Module):
             give_pre_end (bool, optional): If set to True, returns the output before the last layer. Useful for further
                 processing. Defaults to False.
             tanh_out (bool, optional): If set to True, applies tanh activation function to the output. Defaults to False.
-            linear_latent_size: Mirror the encoder's learned projection in the first upsampling step.
             use_linear_attn (bool, optional): If set to True, uses linear attention mechanism. Defaults to False.
             attn_type (str, optional): Type of attention mechanism used ("vanilla" or "linear"). Defaults to "vanilla".
             ignorekwargs (dict): Ignore extra keyword arguments.
@@ -264,11 +234,7 @@ class Decoder(nn.Module):
 
         # Compute input channel multiplier, initial block input channel and current resolution
         block_in = ch * ch_mult[self.num_resolutions - 1]
-        if linear_latent_size is not None:
-            projection_size = _projection_size(resolution, self.num_resolutions, linear_latent_size)
-            curr_res = linear_latent_size
-        else:
-            curr_res = resolution // 2 ** (self.num_resolutions - 1)
+        curr_res = resolution // 2 ** (self.num_resolutions - 1)
         self.z_shape = (1, z_channels, curr_res, curr_res)
 
         # Display z-shape details
@@ -319,10 +285,7 @@ class Decoder(nn.Module):
             up.attn = attn
 
             # Upsampling operations
-            if linear_latent_size is not None and i_level == self.num_resolutions - 1:
-                up.upsample = SpatialLinear(curr_res, projection_size)
-                curr_res = projection_size
-            elif i_level != 0:
+            if i_level != 0:
                 up.upsample = Upsample(block_in, resamp_with_conv)
                 curr_res = curr_res * 2
 

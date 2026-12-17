@@ -953,11 +953,11 @@ def sliding_window_lc_inference(
     # Get paths from config
     input_path = Path(config.get('data', {}).get('input_path'))
     output_pred_path = config.get('data', {}).get('output_path', None)
-    if output_path is None:
+    if output_pred_path is None:
         output_dir = config['paths']['out_path']
-        output_path = output_dir / f"{input_path.stem}_sr.tif"
+        output_pred_path = output_dir / f"{input_path.stem}_sr.tif"
     else:
-        output_path = Path(output_path)
+        output_pred_path = Path(output_pred_path)
     
     save_probs = config.get('inference', {}).get('save_probs', False)
     if save_probs:

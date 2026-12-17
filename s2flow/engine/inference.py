@@ -12,7 +12,7 @@ from tqdm import trange
 
 from ..data.utils import scale
 from ..engine.sampling import get_sampler
-from ..utils import get_device
+from ..utils import get_device, get_hp_dtype
 
 logger = getLogger(__name__)
 

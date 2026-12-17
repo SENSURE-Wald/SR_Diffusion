@@ -333,69 +333,6 @@ class FlowMatchingSRTrainer(SRTrainer):
         return loss, pred_image, target_img
 
 
-class LandCoverTrainer(BaseTrainer):
-    """Trainer for land cover classification."""
-    
-    def _init_task_specific(self):
-        
-        # self.criterion = DiceLoss(mode='multiclass')
-        self.loss_name = 'focal_loss'
-        self.num_classes = self.config.get('lc_model', {}).get('num_classes', 7)
-        self.act_fn = nn.Sigmoid() if self.num_classes == 1 else nn.Softmax(dim=1)
-        
-        # disable monitoring for now
-        # self.monitor_config = {
-            # 'metric': self.config.get('hyperparameters', {}).get('monitor_metric', 'val_ce_loss'),
-            # 'mode': self.config.get('hyperparameters', {}).get('monitor_mode', 'min')
-        # }
-        # logger.debug(f"LandCoverTrainer initialized. Classes: {self.num_classes}, Monitor: {self.monitor_config}")
-    
-    def _get_metric_functions(self) -> dict[str, Callable]:
-        def samplewise_iou(preds, target):
-            """
-            Computes IoU sample-by-sample to match the shape (N,) of other metrics.
-            """
-            # Ensure target is (N, H, W) not (N, 1, H, W)
-            if target.ndim == 4 and target.shape[1] == 1:
-                target = target.squeeze(1)
-
-            results = []
-            for p, t in zip(preds, target):
-                # CRITICAL FIX: Unsqueeze to create a 'batch of 1'
-                # p: (C, H, W) -> (1, C, H, W)
-                # t: (H, W)    -> (1, H, W)
-                val = TMF.classification.multiclass_jaccard_index(
-                    p.unsqueeze(0), 
-                    t.unsqueeze(0), 
-                    num_classes=self.num_classes, 
-                    average='macro'
-                )
-                results.append(val)
-            
-            return torch.stack(results)
-            
-        return {
-            'accuracy': partial(TMF.classification.multiclass_accuracy, num_classes=self.num_classes, average='micro', multidim_average='samplewise'),
-            'precision': partial(TMF.classification.multiclass_precision, num_classes=self.num_classes, average='macro', multidim_average='samplewise'),
-            'recall': partial(TMF.classification.multiclass_recall, num_classes=self.num_classes, average='macro', multidim_average='samplewise'),
-            'f1_score': partial(TMF.classification.multiclass_f1_score, num_classes=self.num_classes, average='macro', multidim_average='samplewise'),
-            'miou': samplewise_iou,
-        }
-    
-    def _compute_loss_and_predictions(self, batch_data) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        X, y = map(lambda x: x.to(self.device), batch_data)
-        
-        with autocast(device_type=self.device.type, dtype=self.hp_dtype, enabled=self.use_amp):
-            logits = self.model(X)
-            y_pred = self.act_fn(logits)
-            loss = focal_loss(y_pred, y, gamma=2.0, reduction='none').mean(dim=1)
-            # loss = F.cross_entropy(logits, y.long(), reduction='none').mean(dim=1)
-            # loss = self.criterion(logits, y.long()).mean(dim=1)
-            logger.debug(f"LC Fwd - Logits: {logits.shape}, Loss Mean: {loss.mean().item():.4f}")
-        
-        return loss, y_pred, y
-    
-
 class RealESRGANTrainer(SRTrainer):
     """
     Trainer for Real-ESRGAN.

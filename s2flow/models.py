@@ -110,60 +110,6 @@ def get_sr_model(config: dict[str, Any]) -> nn.Module:
     return model
 
 
-def get_lc_model(config: dict[str, Any]) -> nn.Module:
-    
-    model_config = config.get("lc_model", {})
-    model_type = model_config.get("model_type", "unet")
-    
-    if model_type == 'unet':
-        model = Unet(
-            encoder_name=model_config.get("encoder_name", "resnet101"),
-            in_channels=model_config.get("in_channels", 4),
-            classes=model_config.get("num_classes", 7),
-            decoder_interpolation=config.get("decoder_interpolation", "bilinear"),
-            encoder_weights=model_config.get("encoder_weights", "imagenet")
-        )
-        logger.info("UNet LC model initialized successfully.")
-    
-    elif model_type == 'deeplabv3plus':
-        model = DeepLabV3Plus(
-            encoder_name=model_config.get("encoder_name", "resnet101"),
-            in_channels=model_config.get("in_channels", 4),
-            classes=model_config.get("num_classes", 7),
-            encoder_weights=model_config.get("encoder_weights", "imagenet")
-        )
-        logger.info("DeepLabV3+ LC model initialized successfully.")
-    elif model_type == 'segformer':
-        model = Segformer(
-            encoder_name=model_config.get("encoder_name", "mit_b5"),
-            in_channels=model_config.get("in_channels", 4),
-            classes=model_config.get("num_classes", 7),
-            encoder_weights=model_config.get("encoder_weights", "imagenet")
-        )
-        logger.info("SegFormer LC model initialized successfully.")
-    else:
-        raise ValueError(f"Unsupported LC model type: {model_type}")
-    
-    device = get_device()
-    model.to(device)
-    logger.debug(f"LC Model moved to device: {device}")
-    model_complexity_dict = get_model_complexity(
-        model, 
-        in_channels=model_config.get("in_channels", 4), 
-        sample_size=model_config.get("sample_size", 256)
-    )
-    logger.info(f"LC Model parameters: {model_complexity_dict['parameters']:,}")
-    logger.info(f"LC Model MACs: {model_complexity_dict['macs']:,}")
-    logger.info(f"LC Model FLOPs: {model_complexity_dict['flops']:,}")
-    
-    log_path = config['paths']['log_path'] # raise KeyError if not found - this should be set up already
-    with open(log_path / 'lc_model_complexity.json', 'w') as f:
-        json.dump(model_complexity_dict, f, indent=4)
-        logger.debug(f"Saved LC model complexity metrics to {log_path / 'lc_model_complexity.json'}")
-    
-    return model
-
-
 # def get_model(config: Dict[str, Any], model_type: str) -> nn.Module:
 #     """Instantiate and return the specified model based on the provided configuration."""
 #     if model_type == 'sr':

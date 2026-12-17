@@ -1,0 +1,10 @@
+models:
+  - model_name: opensr
+    config:  opensr_model/configs/config_10m.yaml
+  - model_name: swin2sr
+    config: opensr_model/configs/config_transformer_repro_org.yaml
+  - model_name: s2flow
+    config: s2flow/configs/config_s2flow_srtrain.yaml
+
+testing_config:
+  metrics: ["PSNR", "SSIM", "LPIPS"]

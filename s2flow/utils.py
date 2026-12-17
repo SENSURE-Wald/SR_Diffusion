@@ -33,10 +33,6 @@ def init_logging(config: dict[str, Any], verbose: bool=False) -> logging.Logger:
     job_name = config.get('job', {}).get('name', 'default_job')
     
     log_file = log_path / f"{job_name}.log"
-    if log_file.exists():
-        root_logger.warning(f"Log file {log_file} already exists and will be overwritten.")
-        log_file.unlink() 
-    
     file_handler = logging.FileHandler(log_file)
     file_handler.setFormatter(formatter)
     root_logger.addHandler(file_handler)

@@ -1,15 +1,15 @@
 job:
   name: s2flow_sr_train
   type: sr_train
-  log_dir: ./logs_temp
-  out_dir: ./runs_temp
+  log_dir: ./logs
+  out_dir: ./runs
   load_checkpoint: False
   checkpoint_filename: checkpoint.pt
   cudnn_deterministic: False # set to False for faster training
 
 sr_model:
   model_type: unet
-  sample_size: 256
+  sample_size: 400
   in_channels: 8
   out_channels: 4
   block_out_channels: [64, 128, 256, 512]
@@ -38,7 +38,8 @@ dataset_config:
     gain: 1
   
 training_config:
-  batch_size: 6
+  batch_size: 4  # images per forward pass
+  augmentations: spatial
   val_batch_size: 1
   shuffle: true
   pin_memory: false
@@ -47,14 +48,19 @@ training_config:
 
 hyperparameters:
   learning_rate: 0.0001
-  batch_size: 32
-  micro_batch_size: 16 # set to 1024 for PCA computation
+  batch_size: 32  # effective images per optimizer step
   num_epochs: 100
   warmup_epochs: 10 # just a test for now
   weight_decay: 0.01
   use_amp: True
 
+eval:
+  enabled: false
+  save_eval_samples: false
+
 metrics:
+  pca_filename: dop20_pca.joblib
+  lpips_net: alex
   pca_lpips_clamp: True
   pca_lpips_k: 3.0
 

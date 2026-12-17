@@ -14,12 +14,12 @@ from torch.amp import GradScaler, autocast
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
+from ..data.transforms import prepare_sr_batch
 from ..loss import MultispectralPerceptualLoss
 from ..metrics import MetricsTracker, MultispectralLPIPS
 from ..modules import UNetDiscriminatorSN
 from ..utils import get_device, get_hp_dtype
 
-logger = logging.getLogger(__name__)
 logger = logging.getLogger(__name__)
 
 class BaseTrainer(ABC):
@@ -30,6 +30,7 @@ class BaseTrainer(ABC):
     def __init__(self, config: dict[str, Any], model: nn.Module):
         logger.debug(f"Initializing {self.__class__.__name__}...")
         self.config = config
+        self.tb_logger = None
         self.device = get_device()
         self.model = model.to(self.device)
         
@@ -47,11 +48,13 @@ class BaseTrainer(ABC):
         # Hyperparameters
         hp = config.get('hyperparameters', {})
         self.init_lr = hp.get('learning_rate', 1e-3)
-        self.batch_size = hp.get('batch_size', 1024)
-        self.micro_batch_size = hp.get('micro_batch_size', 32)
+        self.micro_batch_size = config["training_config"]["batch_size"]
+        self.batch_size = hp.get("batch_size", self.micro_batch_size)
+        if self.micro_batch_size <= 0 or self.batch_size <= 0 or self.batch_size % self.micro_batch_size:
+            raise ValueError("hyperparameters.batch_size must be a positive multiple of training_config.batch_size")
         self.num_epochs = hp.get('num_epochs', 300)
         self.warmup_epochs = hp.get('warmup_epochs', 10)
-        self.use_amp = hp.get('use_amp', True)
+        self.use_amp = hp.get('use_amp', True) and self.device.type == 'cuda'
         self.grad_accum_steps = self.batch_size // self.micro_batch_size
         
         logger.debug(f"Training config: epochs={self.num_epochs}, batch_size={self.batch_size}, "
@@ -136,7 +139,7 @@ class BaseTrainer(ABC):
             if val_dataloader:
                 self._run_phase('val', val_dataloader)
             
-            epoch_results = self.metrics_tracker.finalize_epoch()
+            epoch_results = self._finish_epoch(current_lr)
             
             if self.monitor_config and val_dataloader:
                 self._check_best_model(epoch_results)
@@ -152,15 +155,23 @@ class BaseTrainer(ABC):
         else:
             logger.info("Training finished.")
 
+    def _finish_epoch(self, lr):
+        results = self.metrics_tracker.finalize_epoch()
+        if self.tb_logger is not None:
+            metrics = {key.replace("_", "/", 1): value for key, value in results.items()}
+            self.tb_logger.log_metrics({**metrics, "learning_rate": lr}, step=self.current_epoch)
+            self.tb_logger.save()
+        return results
+
     def _run_phase(self, phase: str, dataloader: DataLoader):
         is_train = phase == 'train'
-        torch.set_grad_enabled(is_train)
+        accumulated = 0
         self.model.train() if is_train else self.model.eval()
         self.optimizer.zero_grad(set_to_none=True)
         
         logger.debug(f"Starting {phase} phase. Samples: {len(dataloader.dataset)}")
         
-        with tqdm(dataloader, desc=f"{phase.capitalize()} Epoch {self.current_epoch}", unit="bt") as pbar:
+        with torch.set_grad_enabled(is_train), tqdm(dataloader, desc=f"{phase.capitalize()} Epoch {self.current_epoch}", unit="bt") as pbar:
             for i, batch in enumerate(pbar):
                 # Detailed debug for first batch to catch data loading issues immediately
                 if i == 0:
@@ -169,7 +180,11 @@ class BaseTrainer(ABC):
                 loss, preds, targets = self._compute_loss_and_predictions(batch)
                 
                 if is_train:
-                    self._backward_step(loss, i)
+                    accumulated += loss.numel()
+                    step = (i + 1) % self.grad_accum_steps == 0 or i + 1 == len(dataloader)
+                    self._backward_step(loss, accumulated, step)
+                    if step:
+                        accumulated = 0
 
                 batch_metrics = self.metrics_tracker.update_batch(
                     phase, loss.detach(), preds.detach(), targets
@@ -180,18 +195,19 @@ class BaseTrainer(ABC):
                     **{k: f'{v:.2e}' for k, v in batch_metrics.items()}
                 })
 
-    def _backward_step(self, loss: torch.Tensor, batch_idx: int):
-        scaled_loss = loss.mean() / self.grad_accum_steps
-        
-        if torch.isnan(scaled_loss) or torch.isinf(scaled_loss):
-            logger.error(f"NaN/Inf detected in scaled loss at batch {batch_idx}!")
-        
+    def _backward_step(self, loss: torch.Tensor, accumulated: int, step: bool):
+        # Weight samples equally even when the last batch or group is short.
+        scaled_loss = loss.sum() / self.batch_size
         if self.scaler:
             self.scaler.scale(scaled_loss).backward()
         else:
             scaled_loss.backward()
-            
-        if (batch_idx + 1) % self.grad_accum_steps == 0:
+
+        if step:
+            if accumulated != self.batch_size:
+                for param in self.model.parameters():
+                    if param.grad is not None:
+                        param.grad.mul_(self.batch_size / accumulated)
             if self.scaler:
                 self.scaler.step(self.optimizer)
                 self.scaler.update()
@@ -252,7 +268,13 @@ class BaseTrainer(ABC):
         self.optimizer.load_state_dict(ckpt['optimizer'])
         self.lr_scheduler.load_state_dict(ckpt['scheduler'])
         self.current_epoch = ckpt['epoch'] + 1
-        self.metrics_tracker.history = ckpt.get('metrics', defaultdict(list))
+        # Keep CSV columns aligned when resuming after a metric was removed.
+        active = {"epoch", "lr"}
+        for phase in self.metrics_tracker.phases:
+            active.update(f"{phase}_{name}" for name in self.metrics_tracker.metric_names)
+        self.metrics_tracker.history = defaultdict(
+            list, {k: v for k, v in ckpt.get("metrics", {}).items() if k in active}
+        )
         self.best_metric_value = ckpt.get('best_metric_value')
         
         if self.scaler and 'scaler' in ckpt:
@@ -289,7 +311,7 @@ class DDPMSRTrainer(SRTrainer):
         self.scheduler = DDPMScheduler()
     
     def _compute_loss_and_predictions(self, batch_data) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        input_img, target_img = map(lambda x: x.to(self.device), batch_data)
+        input_img, target_img = prepare_sr_batch(*(x.to(self.device) for x in batch_data))
         logger.debug(f"Input shape: {input_img.shape}, Target shape: {target_img.shape}")
         
         noise = torch.randn_like(target_img)
@@ -314,7 +336,7 @@ class DDPMSRTrainer(SRTrainer):
 class FlowMatchingSRTrainer(SRTrainer):
 
     def _compute_loss_and_predictions(self, batch_data) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        input_img, target_img = map(lambda x: x.to(self.device), batch_data)
+        input_img, target_img = prepare_sr_batch(*(x.to(self.device) for x in batch_data))
         logger.debug(f"Input shape: {input_img.shape}, Target shape: {target_img.shape}")
 
         x_0 = torch.randn_like(target_img)
@@ -415,7 +437,7 @@ class RealESRGANTrainer(SRTrainer):
             if val_dataloader:
                 self._run_phase('val', val_dataloader)
                 
-            self.metrics_tracker.finalize_epoch()
+            self._finish_epoch(lr_g)
             self.scheduler_G.step()
             self.scheduler_D.step()
             self.save_checkpoint()
@@ -440,9 +462,7 @@ class RealESRGANTrainer(SRTrainer):
             for i, batch in enumerate(pbar):
                 x, y = map(lambda x: x.to(self.device), batch)
                 
-                # downsample x back down to original size (if needed, e.g., 256->64)
-                # Ensure this matches your data pipeline expectations
-                x = F.interpolate(x, scale_factor=0.25, mode='bilinear', align_corners=False)
+                x, y = x * 2 - 1, y * 2 - 1
                 
                 # discriminator training
                 for p in self.discriminator.parameters(): p.requires_grad = True
@@ -567,7 +587,7 @@ class RealESRGANTrainer(SRTrainer):
 class RegressionSRTrainer(SRTrainer):
     
     def _compute_loss_and_predictions(self, batch_data) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        input_img, target_img = map(lambda x: x.to(self.device), batch_data)
+        input_img, target_img = prepare_sr_batch(*(x.to(self.device) for x in batch_data))
         logger.debug(f"Input shape: {input_img.shape}, Target shape: {target_img.shape}")
 
         with autocast(device_type=self.device.type, dtype=self.hp_dtype, enabled=self.use_amp):
@@ -578,4 +598,3 @@ class RegressionSRTrainer(SRTrainer):
                  logger.debug(f"Loss computed. Mean: {loss.mean().item():.4f}, Min: {loss.min().item():.4f}, Max: {loss.max().item():.4f}")
         
         return loss, pred_image, target_img
-    

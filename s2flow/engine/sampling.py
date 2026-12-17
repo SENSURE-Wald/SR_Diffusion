@@ -22,7 +22,7 @@ class BaseSampler(ABC):
         self.device = torch.device(configured_device) if configured_device is not None else get_device()
         self.model.to(self.device)
         
-        self.use_amp = config.get('hyperparameters', {}).get('use_amp', True)
+        self.use_amp = config.get('hyperparameters', {}).get('use_amp', True) and self.device.type == 'cuda'
         if self.use_amp:
             hp_dtype = get_hp_dtype()
             logger.debug(f"Using AMP with dtype: {hp_dtype}")
@@ -42,14 +42,15 @@ class BaseSampler(ABC):
         self.fixed_noise = config.get('sampling', {}).get('fixed_noise', False)
         if self.fixed_noise:
             logger.info("Using fixed noise for sampling (deterministic outputs).")
-            torch.manual_seed(1701)
-            self.x_0 = torch.randn(4, 256, 256)
+            self.noise_seed = config.get("training_config", {}).get("seed", 1701)
         
         self.show_pbar = config.get('sampling', {}).get('show_pbar', True)
     
     def _get_x0(self, batch_size: int, cond_shape: torch.Size) -> torch.Tensor:
         if self.fixed_noise:
-            x0 = self.x_0.unsqueeze(0).repeat(batch_size, 1, 1, 1).to(self.device)
+            generator = torch.Generator().manual_seed(self.noise_seed)
+            noise = torch.randn(1, *cond_shape[1:], generator=generator, device="cpu")
+            x0 = noise.to(self.device).expand(batch_size, -1, -1, -1).clone()
         else:
             x0 = torch.randn(cond_shape, device=self.device)
         return x0
@@ -62,7 +63,7 @@ class BaseSampler(ABC):
 
 class EulerSampler(BaseSampler):
     @torch.no_grad()
-    def sample(self, cond: torch.Tensor, x_0: torch.tensor | None=None) -> torch.Tensor:
+    def sample(self, cond: torch.Tensor, x_0: torch.Tensor | None = None) -> torch.Tensor:
         
         if x_0 is None:
             x = self._get_x0(cond.shape[0], cond.shape)
@@ -84,7 +85,7 @@ class EulerSampler(BaseSampler):
 
 class HeunSampler(BaseSampler):
     @torch.no_grad()
-    def sample(self, cond: torch.Tensor, x_0: torch.tensor | None=None) -> torch.Tensor:
+    def sample(self, cond: torch.Tensor, x_0: torch.Tensor | None = None) -> torch.Tensor:
         
         if x_0 is None:
             x = self._get_x0(cond.shape[0], cond.shape)
@@ -114,7 +115,7 @@ class HeunSampler(BaseSampler):
 
 class MidpointSampler(BaseSampler):
     @torch.no_grad()
-    def sample(self, cond: torch.Tensor, x_0: torch.tensor | None=None) -> torch.Tensor:
+    def sample(self, cond: torch.Tensor, x_0: torch.Tensor | None = None) -> torch.Tensor:
         
         if x_0 is None:
             x = self._get_x0(cond.shape[0], cond.shape)
@@ -143,7 +144,7 @@ class MidpointSampler(BaseSampler):
 
 class RK4Sampler(BaseSampler):
     @torch.no_grad()
-    def sample(self, cond: torch.Tensor, x_0: torch.tensor | None=None) -> torch.Tensor:
+    def sample(self, cond: torch.Tensor, x_0: torch.Tensor | None = None) -> torch.Tensor:
         
         if x_0 is None:
             x = self._get_x0(cond.shape[0], cond.shape)
@@ -192,7 +193,7 @@ class DDIMSampler(BaseSampler):
         self.scheduler.set_timesteps(self.num_timesteps)
     
     @torch.no_grad()
-    def sample(self, cond: torch.Tensor, x_0: torch.tensor | None=None) -> torch.Tensor:
+    def sample(self, cond: torch.Tensor, x_0: torch.Tensor | None = None) -> torch.Tensor:
         
         if x_0 is None:
             x = self._get_x0(cond.shape[0], cond.shape)
@@ -221,7 +222,7 @@ class DDPMSampler(BaseSampler):
         self.scheduler.set_timesteps(self.num_timesteps)
     
     @torch.no_grad()
-    def sample(self, cond: torch.Tensor, x_0: torch.tensor | None=None) -> torch.Tensor:
+    def sample(self, cond: torch.Tensor, x_0: torch.Tensor | None = None) -> torch.Tensor:
         
         if x_0 is None:
             x = self._get_x0(cond.shape[0], cond.shape)

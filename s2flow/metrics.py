@@ -27,7 +27,7 @@ class BaseMultispectralMetric(ABC):
         self.clamp = config.get('metrics', {}).get('pca_lpips_clamp', True)
         self.k = config.get('metrics', {}).get('pca_lpips_k', 3.0)
         
-        self.use_amp = config.get('hyperparameters', {}).get('use_amp', True)
+        self.use_amp = config.get('hyperparameters', {}).get('use_amp', True) and self.device.type == 'cuda'
         if self.use_amp:
             hp_dtype = get_hp_dtype()
             logger.debug(f"Using AMP with dtype: {hp_dtype}")
@@ -47,7 +47,9 @@ class MultispectralLPIPS(BaseMultispectralMetric):
     
     def __init__(self, config: dict[str, Any]) -> None:
         super().__init__(config)
-        self.tv_metric = LearnedPerceptualImagePatchSimilarity(reduction='none').to(self.device)
+        self.tv_metric = LearnedPerceptualImagePatchSimilarity(
+            net_type=config.get("metrics", {}).get("lpips_net", "alex"), reduction="none"
+        ).to(self.device)
     
     @torch.no_grad()
     def __call__(self, pred_img: torch.Tensor, target_img: torch.Tensor) -> torch.Tensor:
@@ -57,9 +59,9 @@ class MultispectralLPIPS(BaseMultispectralMetric):
         """
         with self.autocast_context:
             pred_pca = self.pca_layer(pred_img, k=self.k, clamp=self.clamp)  # B,3,H,W
-            naip_pca = self.pca_layer(target_img, k=self.k, clamp=self.clamp)  # B,3,H,W
+            target_pca = self.pca_layer(target_img, k=self.k, clamp=self.clamp)  # B,3,H,W
             
-            lpips = self.tv_metric(pred_pca, naip_pca)
+            lpips = self.tv_metric(pred_pca, target_pca)
         self.tv_metric.reset()
         return lpips  # B, tensor
 
@@ -129,9 +131,9 @@ class MultispectralDISTS(BaseMultispectralMetric):
         """
         with self.autocast_context:
             pred_pca = self.pca_layer(pred_img, k=self.k, clamp=self.clamp)  # B,3,H,W
-            naip_pca = self.pca_layer(target_img, k=self.k, clamp=self.clamp)  # B,3,H,W
+            target_pca = self.pca_layer(target_img, k=self.k, clamp=self.clamp)  # B,3,H,W
             
-            dists = self.dists_network(pred_pca, naip_pca)
+            dists = self.dists_network((pred_pca + 1) / 2, (target_pca + 1) / 2)
         return dists  # B, tensor
 
 
@@ -213,8 +215,7 @@ class MetricsTracker:
                 logger.debug(f"[{phase}] Metric '{name}' computed: {batch_metrics[name]:.4f}")
                 
             except Exception as e:
-                logger.error(f"[{phase}] Error computing metric '{name}': {e!s}", exc_info=True)
-                batch_metrics[name] = 0.0
+                raise RuntimeError(f"Failed to compute {phase} metric {name}") from e
         
         if additional_metrics:
             for name, val in additional_metrics.items():

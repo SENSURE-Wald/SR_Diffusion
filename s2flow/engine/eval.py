@@ -1,151 +1,81 @@
 import json
 from logging import getLogger
-from pathlib import Path
-from time import time
-from typing import Any
+from time import perf_counter
 
-import geopandas as gpd
 import pandas as pd
 import rasterio as rio
 import torch
-import torch.nn.functional as F
-from torch import nn
-from torchmetrics import functional as TMF
-from tqdm import trange
+import torchmetrics.functional as TMF
+from tqdm import tqdm
 
-from ..data.utils import scale
-from ..engine.sampling import get_sampler
+from ..data.datasets import get_test_dataloader
+from ..data.transforms import prepare_sr_batch
 from ..metrics import MultispectralDISTS, MultispectralLPIPS
-from ..utils import get_device
+from .sampling import get_sampler
 
 logger = getLogger(__name__)
 
 
 @torch.no_grad()
-def sr_model_evaluation(config: dict[str, Any], model: nn.Module):
-    
+def sr_model_evaluation(config, model):
+    """Evaluate full sampling on the ordered DOP20 test split."""
+    loader = get_test_dataloader(config)
+    if not len(loader.dataset):
+        logger.warning("Empty DOP20 test split, skipping final evaluation.")
+        return {}
+
     model.eval()
-    samples_par_path = config.get('data', {}).get('samples_par_path', None)
-    if samples_par_path is None:
-        raise ValueError("samples_par_path must be specified in the config under 'data.samples_par_path'")
-    
-    data_dir_path = Path(config.get('data', {}).get('data_dir_path', './data'))
-    
-    samples_gdf = gpd.read_parquet(samples_par_path)
-    val_samples_gdf = samples_gdf[samples_gdf['split'] == 'val'].reset_index(drop=True)
-    logger.info(f"Running inference on {len(val_samples_gdf)} validation samples...")
-    
-    batch_size = config.get('hyperparameters', {}).get('micro_batch_size', 32)
-    out_path = config['paths']['out_path']
-    image_out_path = out_path / 'sr_outputs'
-    image_out_path.mkdir(parents=True, exist_ok=True)
-    
-    device = get_device()
+    device = next(model.parameters()).device
     sampler = get_sampler(config, model)
-    lpips_metric = MultispectralLPIPS(config)
-    dists_metric = MultispectralDISTS(config)
-    save_eval_samples = config.get('eval', {}).get('save_eval_samples', True)
-    gpu_time = 0.0
-    total_start_time = time()
-    
-    try:
-        metrics = {} # structure: {sample_id: {metric_name: value, ...}, ...}
-        with trange(0, len(val_samples_gdf), batch_size, desc="Evaluating SR Model") as pbar:
-            for start_idx in pbar:
-                end_idx = min(start_idx + batch_size, len(val_samples_gdf))
-                batch_samples = val_samples_gdf.iloc[start_idx:end_idx]
-                
-                input_tensors = []
-                target_tensors = []
-                profiles = []
-                filenames = []
-                for _, sample in batch_samples.iterrows():
-                    input_path = data_dir_path / sample['input_path']
-                    target_path = data_dir_path / sample['target_path']
-                    
-                    with rio.open(input_path) as src:
-                        input_image = src.read()
-                        
-                    with rio.open(target_path) as src:
-                        target_image = src.read()
-                        target_profile = src.profile.copy()
-                        
-                    profiles.append(target_profile) # Save profile for later use
-                    
-                    input_tensor = scale(torch.from_numpy(input_image).float(), in_range=(0, 10000), out_range=(-1.0, 1.0))
-                    target_tensor = scale(torch.from_numpy(target_image).float(), in_range=(0, 10000), out_range=(-1.0, 1.0))
-                    
-                    input_tensors.append(input_tensor)
-                    target_tensors.append(target_tensor)
-                    filenames.append(Path(input_path).name)
-                
-                input_batch = torch.stack(input_tensors).to(device)
-                target_batch = torch.stack(target_tensors).to(device)
-                
-                gpu_start_time = time()
-                output_batch = sampler.sample(input_batch).float()
-                gpu_stop_time = time()
-                gpu_time += (gpu_stop_time - gpu_start_time)
-                
-                l1_loss = F.l1_loss(output_batch, target_batch, reduction='none').mean(dim=(1, 2, 3)) # per-sample L1 loss
-                psnr = TMF.image.peak_signal_noise_ratio(output_batch, target_batch, data_range=(-1, 1), reduction='none', dim=(1, 2, 3)) # per-sample PSNR
-                ssim = TMF.image.structural_similarity_index_measure(output_batch, target_batch, data_range=(-1, 1), reduction='none') # per-sample SSIM
-                mssim = TMF.image.multiscale_structural_similarity_index_measure(output_batch, target_batch, data_range=(-1, 1), reduction='none') # per-sample MS-SSIM
-                lpips = lpips_metric(output_batch, target_batch) # per-sample LPIPS
-                dists = dists_metric(output_batch, target_batch) # per-sample DISTS
-                
-                output_batch = scale(output_batch.cpu(), in_range=(-1.0, 1.0), out_range=(0, 10000)).numpy()
-                for i in range(output_batch.shape[0]):
-                    
-                    sample = batch_samples.iloc[i]
-                    sample_id = sample['id']
-                    
-                    metrics[sample_id] = {
-                        'L1': l1_loss[i].item(),
-                        'PSNR': psnr[i].item(),
-                        'SSIM': ssim[i].item(),
-                        'MS-SSIM': mssim[i].item(),
-                        'LPIPS': lpips[i].item(),
-                        'DISTS': dists[i].item()
-                    }
-                    # Save output image
-                    if save_eval_samples:
-                        out_image = output_batch[i]
-                        out_profile = profiles[i].copy()
-                        with rio.open(image_out_path / filenames[i], 'w', **out_profile) as dst:
-                            dst.write(out_image)
-                
-                pbar_metrics_df = pd.DataFrame.from_dict(metrics, orient='index')
-                pbar_metrics_df = pbar_metrics_df.mean().to_frame().T
-                pbar.set_postfix({col: f"{pbar_metrics_df[col].values[0]:.4f}" for col in pbar_metrics_df.columns})
-    
-    except KeyboardInterrupt:
-        logger.warning("Evaluation interrupted by user. Saving results obtained so far...")
-            
-    metrics_df = pd.DataFrame.from_dict(metrics, orient='index')
-    metrics_df.index.name = 'sample_id'
-    metrics_df.to_csv(out_path / 'sr_evaluation_metrics.csv')
-    logger.info(f"Saved image-wise SR evaluation metrics to {out_path / 'sr_evaluation_metrics.csv'}")
-    
-    # caluclate mean, median, std, variance, etc. for each metric
-    summary_stats = metrics_df.describe().transpose()
-    summary_stats.index.name = 'metric'
-    summary_stats.to_csv(out_path / 'sr_evaluation_summary_stats.csv')
-    logger.info(f"Saved summary SR evaluation statistics to {out_path / 'sr_evaluation_summary_stats.csv'}")
-    
-    logger.info('Mean SR Evaluation Metrics:' + f"\n{summary_stats['mean']}")
-    
-    total_end_time = time()
-    total_time = total_end_time - total_start_time
-    logger.info(f"Total evaluation time: {total_time:.2f} seconds")
-    logger.info(f"Total GPU sampling time: {gpu_time:.2f} seconds")
-    
-    times_dict = {
-        'total_time_seconds': total_time,
-        'gpu_sampling_time_seconds': gpu_time
-    }
-    with open(out_path / 'sr_evaluation_times.json', 'w') as f:
-        json.dump(times_dict, f, indent=4)
-    logger.info(f"Saved evaluation timing information to {out_path / 'sr_evaluation_times.json'}")
-    # raise NotImplementedError("Super-resolution model evaluation is not yet implemented.")
-    
+    lpips = MultispectralLPIPS(config)
+    dists = MultispectralDISTS(config)
+    out_path = config.paths.out_path
+    save_images = config.get("eval", {}).get("save_eval_samples", False)
+    image_dir = out_path / "sr_outputs"
+    if save_images:
+        image_dir.mkdir(parents=True, exist_ok=True)
+
+    paths = iter(loader.dataset.dataset_1.image_paths)
+    start = perf_counter()
+    sampling_time = 0.0
+    rows = []
+    for lr, hr in tqdm(loader, desc="DOP20 test"):
+        cond, target = prepare_sr_batch(lr.to(device), hr.to(device))
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        tick = perf_counter()
+        pred = sampler.sample(cond).float().clamp(-1, 1)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        sampling_time += perf_counter() - tick
+
+        options = dict(data_range=(-1, 1), reduction="none")
+        scores = {
+            "L1": (pred - target).abs().mean(dim=(1, 2, 3)),
+            "PSNR": TMF.image.peak_signal_noise_ratio(pred, target, dim=(1, 2, 3), **options),
+            "SSIM": TMF.image.structural_similarity_index_measure(pred, target, **options),
+            "MS-SSIM": TMF.image.multiscale_structural_similarity_index_measure(pred, target, **options),
+            "LPIPS": lpips(pred, target),
+            "DISTS": dists(pred, target),
+        }
+        for i in range(len(pred)):
+            path = next(paths)
+            row = {key: values.reshape(-1)[i].item() for key, values in scores.items()}
+            rows.append({"sample_id": path.stem, **row})
+            if save_images:
+                with rio.open(path) as src:
+                    profile = src.profile.copy()
+                    height, width = pred.shape[-2:]
+                    transform = src.transform * rio.Affine.scale(src.width / width, src.height / height)
+                profile.update(dtype="float32", count=pred.shape[1], nodata=None,
+                               width=width, height=height, transform=transform)
+                with rio.open(image_dir / path.name, "w", **profile) as dst:
+                    dst.write(((pred[i] + 1) / 2).cpu().numpy())
+
+    results = pd.DataFrame(rows).set_index("sample_id")
+    results.to_csv(out_path / "sr_evaluation_metrics.csv")
+    results.describe().T.to_csv(out_path / "sr_evaluation_summary_stats.csv", index_label="metric")
+    times = {"total_time_seconds": perf_counter() - start, "sampling_time_seconds": sampling_time}
+    (out_path / "sr_evaluation_times.json").write_text(json.dumps(times, indent=4))
+    logger.info("DOP20 test metrics: %s", results.mean().to_dict())
+    return results.mean().to_dict()

@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 from tqdm import tqdm
 
+from ..data.transforms import prepare_condition, select_s2_bands
 from ..data.utils import scale
 from ..engine.sampling import get_sampler
 from ..utils import get_device, get_hp_dtype
@@ -60,6 +61,8 @@ class BaseSlidingWindowProcessor(ABC):
         logger.debug(f"Upscale factor: {self.upscale_factor}")
         
         # Output tile size after upsampling
+        # Bicubic interpolation needs two neighbouring LR pixels on each side.
+        self.interpolation_margin = 2 if config.get("dataset_config") else 0
         self.output_tile_size = self.tile_size * self.upscale_factor
         self.output_stride = self.stride * self.upscale_factor
         
@@ -69,7 +72,7 @@ class BaseSlidingWindowProcessor(ABC):
         logger.debug(f"Gaussian weights created with shape: {self.weights.shape}")
                 
         # AMP context
-        if config.get('hyperparameters', {}).get('use_amp', True):
+        if self.device.type == 'cuda' and config.get('hyperparameters', {}).get('use_amp', True):
             self.autocast_ctx = torch.amp.autocast(device_type=self.device.type, dtype=get_hp_dtype())
             logger.info(f"Using AMP with dtype: {get_hp_dtype()}")
         else:
@@ -192,6 +195,15 @@ class BaseSlidingWindowProcessor(ABC):
                 if tile.shape[1:] != (self.tile_size, self.tile_size):
                     continue
                 
+                m = self.interpolation_margin
+                if m:
+                    bottom = y + self.tile_size + m
+                    right = x + self.tile_size + m
+                    tile = raster_data[:, max(0, y - m):bottom, max(0, x - m):right]
+                    pad_y = (max(0, m - y), max(0, bottom - height))
+                    pad_x = (max(0, m - x), max(0, right - width))
+                    if any(pad_y + pad_x):
+                        tile = np.pad(tile, ((0, 0), pad_y, pad_x), mode="reflect")
                 batch_tiles.append(tile)
                 batch_coords.append((y, x))
                 
@@ -447,7 +459,11 @@ class BaseSlidingWindowProcessor(ABC):
             input_profile = src.profile.copy()
             input_transform = src.transform
         
-        if correct_band_order:
+        if self.config.get("dataset_config"):
+            raster_data = select_s2_bands(
+                torch.from_numpy(raster_data), self.config.dataset_config.lr_dataset
+            ).numpy()
+        elif correct_band_order:
             # Reorder from BGRN to RGBN
             raster_data = raster_data[[2, 1, 0, 3], :, :]
         
@@ -538,13 +554,14 @@ class SRSlidingWindowProcessor(BaseSlidingWindowProcessor):
         else:
             batch_tiles_aug = batch_tiles
         
-        # Step 1: Upsample 4x using Lanczos-like resampling
-        upsampled = self._upsample_lanczos(batch_tiles_aug)
-        logger.debug(f"Upsampled shape: {upsampled.shape}")
-        
-        # Step 2: Scale to (-1, 1) for SR model
-        sr_input = scale(upsampled, in_range=(0, 10000), out_range=(-1.0, 1.0))
-        sr_input = sr_input.to(self.device)
+        if self.config.get("dataset_config"):
+            margin = self.interpolation_margin * self.upscale_factor
+            size = self.output_tile_size + 2 * margin
+            sr_input = prepare_condition(batch_tiles_aug.to(self.device), (size, size))
+            sr_input = sr_input[:, :, margin:-margin, margin:-margin]
+        else:
+            upsampled = self._upsample_lanczos(batch_tiles_aug)
+            sr_input = scale(upsampled, in_range=(0, 10000), out_range=(-1, 1)).to(self.device)
         
         # Step 3: SR Sampling
         with self.autocast_ctx:
@@ -556,8 +573,10 @@ class SRSlidingWindowProcessor(BaseSlidingWindowProcessor):
         if self.tta:
             sr_output = self._reverse_tta_augmentation(sr_output, is_hflip, is_vflip, rot_angle)
         
-        # Scale back to original range for output (0-10000)
-        sr_output = scale(sr_output, in_range=(-1.0, 1.0), out_range=(0.0, 10000.0))
+        if self.config.get("dataset_config"):
+            sr_output = (sr_output.float().clamp(-1, 1) + 1) / 2
+        else:
+            sr_output = scale(sr_output, in_range=(-1, 1), out_range=(0, 10000))
         
         # Apply Gaussian weighting
         weighted_output = sr_output.cpu() * self.weights.cpu()
@@ -599,6 +618,8 @@ class SRSlidingWindowProcessor(BaseSlidingWindowProcessor):
             tiled=False,
             bigtiff='YES',
         )
+        if self.config.get("dataset_config"):
+            output_profile.update(dtype="float32", nodata=None)
         return output_profile
     
     def _save_output(
@@ -623,7 +644,10 @@ class SRSlidingWindowProcessor(BaseSlidingWindowProcessor):
         logger.debug(f'OUTPUT MIN: {output.min():.2f}, MAX: {output.max():.2f}')
         
         with rio.open(output_path, 'w', **profile) as dst:
-            dst.write(output.clip(0, 10000).astype(np.int16))
+            if self.config.get("dataset_config"):
+                dst.write(output.clip(0, 1).astype(np.float32))
+            else:
+                dst.write(output.clip(0, 10000).astype(np.int16))
             # create overviews for faster visualization
             # dst.build_overviews([2, 4, 8, 16], resampling=Resampling.nearest)
         

@@ -7,6 +7,7 @@ import torch
 from torch import nn
 from tqdm import trange
 
+from ..data.transforms import prepare_condition, select_s2_bands
 from ..data.utils import scale
 from ..engine.sampling import get_sampler
 from ..utils import get_device
@@ -18,10 +19,8 @@ logger = getLogger(__name__)
 def simple_sr_model_inference(config: dict[str, Any], model: nn.Module) -> None:
     """ Simple inference routine for super-resolution using the provided model.
     
-    NOTE: for simplicity we assume that the input data has already been 
-    resampled to the desired resolution. The reason for this is that resampling
-    for the land cover training data was done using reproject_match to ensure 
-    approximate alignment between S2, NAIP, and the LC labels.
+    DOP20 jobs read the original Sentinel-2 bands and export float SR images.
+    Legacy jobs expect images resampled to the target grid.
 
     Args:
         config (Dict[str, Any]): Configuration dictionary.
@@ -39,7 +38,8 @@ def simple_sr_model_inference(config: dict[str, Any], model: nn.Module) -> None:
     
     device = get_device()
     sampler = get_sampler(config, model)
-    batch_size = config.get('hyperparameters', {}).get('micro_batch_size', 8)
+    data = config.get("dataset_config")
+    batch_size = config.get("training_config", {}).get("val_batch_size", 1)
     
     logger.info(f"Starting SR inference with batch size {batch_size} for {len(input_files)} files...")
     with trange(0, len(input_files), batch_size, desc="SR Inference") as pbar:
@@ -57,11 +57,17 @@ def simple_sr_model_inference(config: dict[str, Any], model: nn.Module) -> None:
                     input_image = src.read()  # [C, H, W]
                     profile = src.profile.copy()
                 
-                input_tensor = scale(
-                    torch.from_numpy(input_image).float(), 
-                    in_range=(0, 10000), 
-                    out_range=(-1.0, 1.0)
-                )
+                image = torch.from_numpy(input_image).float()
+                if data:
+                    input_tensor = select_s2_bands(image, data.lr_dataset)
+                    height, width = data.hr_dataset.image_size
+                    transform = profile["transform"] * rio.Affine.scale(
+                        image.shape[-1] / width, image.shape[-2] / height
+                    )
+                    profile.update(height=height, width=width, transform=transform,
+                                   dtype="float32", count=config.sr_model.out_channels, nodata=None)
+                else:
+                    input_tensor = scale(image, in_range=(0, 10000), out_range=(-1, 1))
                 
                 input_tensors.append(input_tensor)
                 profiles.append(profile)
@@ -69,12 +75,13 @@ def simple_sr_model_inference(config: dict[str, Any], model: nn.Module) -> None:
             
             input_batch = torch.stack(input_tensors).to(device)
             
-            output_batch = sampler.sample(input_batch)
-            output_batch = scale(
-                output_batch.cpu(), 
-                in_range=(-1.0, 1.0), 
-                out_range=(0, 10000)
-            ).numpy()
+            if data:
+                input_batch = prepare_condition(input_batch, data.hr_dataset.image_size)
+            prediction = sampler.sample(input_batch).float().cpu()
+            if data:
+                output_batch = ((prediction.clamp(-1, 1) + 1) / 2).numpy()
+            else:
+                output_batch = scale(prediction, in_range=(-1, 1), out_range=(0, 10000)).numpy()
             
             for i in range(output_batch.shape[0]):
                 out_image = output_batch[i]

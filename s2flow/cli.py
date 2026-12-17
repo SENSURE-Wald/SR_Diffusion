@@ -5,14 +5,10 @@ from shutil import copy2
 from typing import Any
 
 import torch
-import yaml
+from omegaconf import OmegaConf
 
 from .data.datasets import get_sr_dataloaders
 from .utils import get_device, init_logging
-
-torch.manual_seed(1701)
-torch.cuda.manual_seed_all(1701)
-torch.backends.cudnn.benchmark = True
 
 
 def parse_args() -> argparse.Namespace:
@@ -40,8 +36,7 @@ def main():
     if not config_path.exists():
         raise FileNotFoundError(f"Config file not found at {args.config}")
     
-    with open(config_path, 'r') as f:
-        config = yaml.safe_load(f)
+    config = OmegaConf.load(config_path)
     
     torch.backends.cudnn.deterministic = config.get('job', {}).get('cudnn_deterministic', False)
     
@@ -96,7 +91,7 @@ def main():
         logger.info(f"Created completed file at {completed_file_path}")
 
 
-def train_sr_model(config: dict[str, Any], logger: logging.Logger):
+def train_sr_model(config: dict[str, Any], logger: logging.Logger, tb_logger=None):
     
     from .engine.eval import sr_model_evaluation
     from .models import get_sr_model
@@ -136,12 +131,15 @@ def train_sr_model(config: dict[str, Any], logger: logging.Logger):
     train_loader, val_loader = get_sr_dataloaders(config)
     
     logger.info("Starting super-resolution model training...")
+    trainer.tb_logger = tb_logger
     trainer.fit(train_loader, val_loader)
     logger.info("Super-resolution model training complete.")
     
-    logger.info("Starting super-resolution model evaluation...")
-    sr_model_evaluation(config, model)
-    logger.info("Super-resolution model evaluation complete.")
+    if config.get("eval", {}).get("enabled", True):
+        scores = sr_model_evaluation(config, model)
+        if tb_logger is not None and scores:
+            tb_logger.log_metrics({f"test/{k.lower()}": v for k, v in scores.items()},
+                                  step=trainer.current_epoch)
 
 
 @torch.no_grad()

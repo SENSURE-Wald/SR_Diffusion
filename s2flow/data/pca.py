@@ -74,7 +74,12 @@ class PCAConvLayer(nn.Module):
 def load_pca(config: dict[str, Any]) -> dict[str, Any]:
     
     assets_path = Path(files("s2flow.assets"))
-    pca_path = assets_path / "pca.joblib"
+    filename = config.get("metrics", {}).get("pca_filename")
+    if filename:
+        paths = config["paths"]
+        pca_path = paths.get("pca_dir", paths["out_path"]) / filename
+    else:
+        pca_path = assets_path / "pca.joblib"
     logger.debug(f"Loading PCA data from {pca_path}")
     
     if pca_path.exists():
@@ -82,50 +87,45 @@ def load_pca(config: dict[str, Any]) -> dict[str, Any]:
         
     else:
         logger.info("PCA pipeline not found. Fitting new PCA on training data...")
-        from .datasets import get_dataloaders
-        train_loader, _ = get_dataloaders(config)
-        pca = fit_and_save_pca(train_loader, n_components=3)
+        from .datasets import get_sr_dataloaders
+        train_loader, _ = get_sr_dataloaders(config)
+        pca = fit_and_save_pca(train_loader, pca_path)
     
     logger.info("PCA data loaded successfully.")
-    # logger.debug(f'PCA parameters: {pca['pca']}')
     return pca
     
 
-def fit_and_save_pca(dataloader: DataLoader, n_components: int = 3) -> dict[str, Any]:
+def fit_and_save_pca(dataloader: DataLoader, save_path: Path, n_components: int = 3) -> dict[str, Any]:
     """
     Fits StandardScaler and IncrementalPCA on the provided dataloader and saves to disk.
     """
-    assets_path = Path(files("s2flow.assets"))
-    save_path = assets_path / "pca.joblib"
     if save_path.exists():
         logger.warning(f"PCA model already exists at {save_path}. It will be overwritten.")
 
     logger.info("Fitting new PCA model. This may take a while...")
     scaler = StandardScaler()
     pca = IncrementalPCA(n_components=n_components)
-    
-    # NOTE: On the initial run, Mean/Std/PCA are fit using a batch size of 1024 images
 
     # Pass 1: StandardScaler
     logger.info("Pass 1/2: Fitting StandardScaler")
-    for _, naip_batch in tqdm(dataloader, desc="Calculating Mean/Std", 
+    for _, hr_batch in tqdm(dataloader, desc="Calculating Mean/Std",
                               unit="batches", total=len(dataloader)):
         # [B, C, H, W] -> [N, C]
-        B, C, H, W = naip_batch.shape
-        pixels = naip_batch.permute(0, 2, 3, 1).reshape(-1, C).numpy()
+        B, C, H, W = hr_batch.shape
+        pixels = (hr_batch * 2 - 1).permute(0, 2, 3, 1).reshape(-1, C).numpy()
         scaler.partial_fit(pixels)
 
     # Pass 2: PCA
     logger.info("Pass 2/2: Fitting PCA")
-    for _, naip_batch in tqdm(dataloader, desc="Fitting PCA", 
+    for _, hr_batch in tqdm(dataloader, desc="Fitting PCA",
                               unit="batches", total=len(dataloader)):
-        B, C, H, W = naip_batch.shape
-        pixels = naip_batch.permute(0, 2, 3, 1).reshape(-1, C).numpy()
+        B, C, H, W = hr_batch.shape
+        pixels = (hr_batch * 2 - 1).permute(0, 2, 3, 1).reshape(-1, C).numpy()
         pixels_std = scaler.transform(pixels)
         pca.partial_fit(pixels_std)
 
     # Save
-    save_path.mkdir(parents=True, exist_ok=True)
+    save_path.parent.mkdir(parents=True, exist_ok=True)
     dump({'standardscaler': scaler, 'pca': pca}, save_path)
     logger.info(f"PCA data saved to {save_path}")
     

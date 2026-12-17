@@ -1,5 +1,4 @@
 import json
-from contextlib import nullcontext
 from logging import getLogger
 from pathlib import Path
 from time import time
@@ -17,7 +16,7 @@ from tqdm import trange
 from ..data.utils import scale
 from ..engine.sampling import get_sampler
 from ..metrics import MultispectralDISTS, MultispectralLPIPS
-from ..utils import get_device, get_hp_dtype
+from ..utils import get_device
 
 logger = getLogger(__name__)
 

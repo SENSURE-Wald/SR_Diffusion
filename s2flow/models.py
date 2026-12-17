@@ -5,7 +5,6 @@ from typing import Any
 
 import torch
 from diffusers.models import UNet2DModel
-from segmentation_models_pytorch import DeepLabV3Plus, Segformer, Unet
 from thop import profile
 from torch import nn
 

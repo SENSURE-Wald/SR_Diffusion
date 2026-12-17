@@ -14,7 +14,7 @@ from torch.amp import GradScaler, autocast
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from ..loss import MultispectralPerceptualLoss, focal_loss
+from ..loss import MultispectralPerceptualLoss
 from ..metrics import MetricsTracker, MultispectralLPIPS
 from ..modules import UNetDiscriminatorSN
 from ..utils import get_device, get_hp_dtype

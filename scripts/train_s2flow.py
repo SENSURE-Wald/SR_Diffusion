@@ -11,7 +11,7 @@ def run_training(config):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-c", "--config", type=Path, default=Path(__file__).resolve().parents[1] / "s2flow/configs/config_s2flow.yaml")
+    parser.add_argument("-c", "--config", type=Path, default=Path(__file__).resolve().parents[1] / "s2flow/configs/config_s2flow_srtrain.yaml")
     args = parser.parse_args(argv)
 
     config = OmegaConf.load(args.config)

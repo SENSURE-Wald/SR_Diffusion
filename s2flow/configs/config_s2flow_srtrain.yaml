@@ -1,0 +1,68 @@
+job:
+  name: s2flow_sr_train
+  type: sr_train
+  log_dir: ./logs_temp
+  out_dir: ./runs_temp
+  load_checkpoint: True
+  checkpoint_filename: checkpoint.pt
+  cudnn_deterministic: False # set to False for faster training
+
+sr_model:
+  model_type: unet
+  sample_size: 256
+  in_channels: 8
+  out_channels: 4
+  block_out_channels: [64, 128, 256, 512]
+  down_block_types: ['DownBlock2D', 'DownBlock2D', 'DownBlock2D', 'DownBlock2D']
+  up_block_types: ['UpBlock2D', 'UpBlock2D', 'UpBlock2D', 'UpBlock2D']
+  layers_per_block: 2
+  norm_num_groups: 32
+  time_embedding_type: positional
+  pretrained_weights: null # if eval/inference, need to specify path to pretrained weights
+
+data:
+  samples_par_path: ./data/s2flow-s2naip/samples.par
+  data_dir_path: ./data/s2flow-s2naip
+  augmentations: spatial
+  num_workers: 8
+  pin_memory: True
+
+dataset_config:
+  type: paired
+  lr_dataset:
+    data_path: "/big_storage/data/dop/HE"
+    channels: [3, 2, 1, 7]
+    rgb_channels: [0, 1, 2]
+    file_type: "tif"
+    image_size: [100, 100]
+    gain: 3
+
+  hr_dataset:
+    data_path: "/big_storage/data/dop/HE"
+    file_type: "tif"
+    channels: [0, 1, 2, 3]
+    image_size: [400, 400]
+    gain: 1
+  
+training_config:
+  batch_size: 6
+  val_batch_size: 1
+  shuffle: true
+  pin_memory: false
+  num_workers: 32
+  seed: 10
+
+hyperparameters:
+  learning_rate: 0.0001
+  num_epochs: 100
+  warmup_epochs: 10 # just a test for now
+  weight_decay: 0.01
+  use_amp: True
+
+metrics:
+  pca_lpips_clamp: True
+  pca_lpips_k: 3.0
+
+sampling:
+  num_steps: 100
+  solver: euler

@@ -8,6 +8,8 @@ import rasterio as rio
 import torch
 from torch.utils.data import DataLoader, Dataset
 
+from opensr_model.data.DOP20Dataset import create_dop_dataset_splits
+
 from .transforms import get_transforms
 from .utils import scale
 
@@ -119,25 +121,20 @@ class S2SRCPBDataset(BaseCPBDataset):
 
 
 def create_dataloaders(config: dict[str, Any], train_dataset: Dataset, val_dataset: Dataset) -> tuple[DataLoader, DataLoader]:
-    data_config = config.get("data", {})
-    hyperparams_config = config.get("hyperparameters", {})
-    
     train_dataloader = DataLoader(
-        train_dataset,
-        batch_size=hyperparams_config.get('micro_batch_size', 32),
-        shuffle=True,
-        num_workers=data_config.get('num_workers', 4),
-        pin_memory=data_config.get('pin_memory', True),
-        drop_last=True
+        dataset=train_dataset,
+        batch_size=config.batch_size,
+        shuffle=config.shuffle,
+        pin_memory=config.pin_memory,
+        num_workers=config.num_workers,
     )
     
     val_dataloader = DataLoader(
-        val_dataset,
-        batch_size=hyperparams_config.get('micro_batch_size', 32),
+        dataset=val_dataset,
+        batch_size=config.batch_size,
         shuffle=False,
-        num_workers=data_config.get('num_workers', 4),
-        pin_memory=data_config.get('pin_memory', True),
-        drop_last=False
+        pin_memory=config.pin_memory,
+        num_workers=config.num_workers,
     )
     
     return train_dataloader, val_dataloader
@@ -146,21 +143,8 @@ def create_dataloaders(config: dict[str, Any], train_dataset: Dataset, val_datas
 def get_sr_dataloaders(config: dict[str, Any]) -> tuple[DataLoader, DataLoader]:
     
     logger.info("Setting up super-resolution data loaders...")
-    
-    data_config = config.get("data", None)
-    samples_gdf = gpd.read_parquet(data_config['samples_par_path'])
-    
-    train_dataset = S2NAIPDataset(
-        samples_gdf.loc[samples_gdf['split'] == 'train'].reset_index(drop=True),
-        data_config.get('data_dir_path', './data'), 
-        transforms=get_transforms(config)
-    )
-    
-    val_dataset = S2NAIPDataset(
-        samples_gdf.loc[samples_gdf['split'] == 'val'].reset_index(drop=True),
-        data_config.get('data_dir_path', './data'),
-        transforms=None
-    )
+
+    train_dataset, val_dataset = create_dop_dataset_splits(config.dataset_config)
     
     logger.info(f"Training dataset size: {len(train_dataset)} samples.")
     logger.info(f"Validation dataset size: {len(val_dataset)} samples.")

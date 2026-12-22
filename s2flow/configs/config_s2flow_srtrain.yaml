@@ -60,7 +60,7 @@ eval:
 
 metrics:
   pca_filename: dop20_pca.joblib
-  lpips_net: alex
+  lpips_net: vgg
   pca_lpips_clamp: True
   pca_lpips_k: 3.0
 

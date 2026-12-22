@@ -17,9 +17,9 @@ logger = getLogger(__name__)
 
 
 @torch.no_grad()
-def sr_model_evaluation(config, model):
+def sr_model_evaluation(config, model, dataloader=None):
     """Evaluate full sampling on the ordered DOP20 test split."""
-    loader = get_test_dataloader(config)
+    loader = get_test_dataloader(config) if not dataloader else dataloader
     if not len(loader.dataset):
         logger.warning("Empty DOP20 test split, skipping final evaluation.")
         return {}

@@ -8,7 +8,7 @@ from lightning.pytorch.utilities import rank_zero_only
 from omegaconf import OmegaConf
 
 from opensr_model.metrics import create_metric
-from s2flow.cli import sr_model_inference
+from s2flow.engine.eval import sr_model_evaluation
 
 
 @rank_zero_only
@@ -35,7 +35,14 @@ class S2FlowModelTester(ModelTester):
         super().__init__(config, data_loader, model)
 
     def test(self):
-        sr_model_inference(self.config, self.init_logger())
+        weights_path = self.config.get('sr_model', {}).get('pretrained_weights', None)
+
+        if weights_path is None:
+                raise ValueError("Pretrained weights path must be specified in the config under 'sr_model.pretrained_weights' when running inference jobs.")
+
+        weights = torch.load(weights_path, map_location=torch.get_device(), weights_only=True)
+        self.model.load_state_dict(weights, strict=False)
+        sr_model_evaluation(self.config, self.model, self.data_loader)
 
 class LightningModelTester(ModelTester):
     def __init__(self, config, data_loader, model):

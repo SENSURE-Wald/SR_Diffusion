@@ -8,6 +8,7 @@ from lightning.pytorch.utilities import rank_zero_only
 from omegaconf import OmegaConf
 
 from opensr_model.metrics import create_metric
+from s2flow.cli import sr_model_inference
 
 
 @rank_zero_only
@@ -17,45 +18,49 @@ def save_config(log_dir, config, log_name):
     log_dir.mkdir(parents=True, exist_ok=True)
     OmegaConf.save(config, log_dir / "config.yaml")
 
-class TransfomerModelWrapper:
-    def __init__(self, model, ckpt_path, weights_only=False):
-        self.model = model
-        self.ckpt_path = ckpt_path
-        self.weights_only = weights_only
-
 class ModelTester:
-    def __init__(self, config_loader, data_loader, model_wrapper):
-        self.config = config_loader
+    def __init__(self, config, data_loader, model):
+        self.config = config
         self.data_loader = data_loader
-        self.model_wrapper = model_wrapper
+        self.model = model
 
     def init_logger(self):
-        log_name = pathlib.Path(str(self.config.yaml.name).split(".")[0] + "_" + friendlywords.generate(2, separator="-"))
+        log_name = pathlib.Path(str(self.config.name).split(".")[0] + "_" + friendlywords.generate(2, separator="-"))
         logger = pl_loggers.TensorBoardLogger(save_dir="logs/", name=log_name, version="")
-        save_config(logger.log_dir, self.config.yaml, log_name=log_name)
+        save_config(logger.log_dir, self.config, log_name=log_name)
         return logger
 
+class S2FlowModelTester(ModelTester):
+    def __init__(self, config, data_loader, model):
+        super().__init__(config, data_loader, model)
+
+    def test(self):
+        sr_model_inference(self.config, self.init_logger())
+
 class LightningModelTester(ModelTester):
-    def __init__(self, config_loader, data_loader, model_wrapper):
-        super().__init__(config_loader, data_loader, model_wrapper)
+    def __init__(self, config, data_loader, model):
+        super().__init__(config, data_loader, model)
 
     def prepare_checkpoint(self):
         chkpts_path = pathlib.Path(self.config.testing_config.checkpoint)
         sorted_chkpts = [chkpts_path] if chkpts_path.is_file() else sorted(chkpts_path.rglob("*.ckpt"), reverse=True)
         if not sorted_chkpts:
             raise FileNotFoundError(f"No checkpoint found at {chkpts_path}")
-        self.model_wrapper.ckpt_path = sorted_chkpts[0]
+        return sorted_chkpts[0]
 
     def test(self):
         trainer = L.Trainer(devices=self.config.testing_config.device, logger=self.init_logger())
-        return trainer.test(model=self.model_wrapper.model, dataloaders=self.data_loader, ckpt_path=self.model_wrapper.ckpt_path, weights_only=self.model_wrapper.weights_only)
+        return trainer.test(model=self.model, 
+                            dataloaders=self.data_loader, 
+                            ckpt_path=self.prepare_checkpoint(),
+                            weights_only=self.config.testing_config.get("weights_only", False))
 
 class OpenSRModelTester(ModelTester):
-    def __init__(self, config_loader, data_loader, model_wrapper):
-        super().__init__(config_loader, data_loader, model_wrapper)
+    def __init__(self, config, data_loader, model):
+        super().__init__(config, data_loader, model)
 
     def test(self):
-        model = self.model_wrapper
+        model = self.model
         model.eval()
 
         device = next(model.parameters()).device

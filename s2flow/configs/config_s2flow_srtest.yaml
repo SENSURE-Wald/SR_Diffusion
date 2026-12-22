@@ -1,0 +1,50 @@
+name: s2flow_sr_test
+
+job:
+  name: s2flow_sr_test
+  type: sr_inference
+  log_dir: ./logs
+  out_dir: ./runs
+  load_checkpoint: False
+  checkpoint_filename: checkpoint.pt
+  cudnn_deterministic: False # set to False for faster training
+
+sr_model:
+  model_type: unet
+  sample_size: 400
+  in_channels: 8
+  out_channels: 4
+  block_out_channels: [64, 128, 256, 512]
+  down_block_types: ['DownBlock2D', 'DownBlock2D', 'DownBlock2D', 'DownBlock2D']
+  up_block_types: ['UpBlock2D', 'UpBlock2D', 'UpBlock2D', 'UpBlock2D']
+  layers_per_block: 2
+  norm_num_groups: 32
+  time_embedding_type: positional
+  pretrained_weights: ./runs/config_s2flow_srtrain_cypress-chungkingosaurus/model.pt # if eval/inference, need to specify path to pretrained weights
+
+data:
+  data_root_path: "/big_storage/data/dop/HE/test/s2"
+  glob_pattern: dop20_32_528_5719_1_he_2024-08-12.tif
+  out_root_path: ./inference_results
+
+hyperparameters:
+  learning_rate: 0.0001
+  batch_size: 32  # effective images per optimizer step
+  num_epochs: 100
+  warmup_epochs: 10 # just a test for now
+  weight_decay: 0.01
+  use_amp: True
+
+eval:
+  enabled: false
+  save_eval_samples: false
+
+metrics:
+  pca_filename: dop20_pca.joblib
+  lpips_net: alex
+  pca_lpips_clamp: True
+  pca_lpips_k: 3.0
+
+sampling:
+  num_steps: 100
+  solver: euler

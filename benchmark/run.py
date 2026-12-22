@@ -1,10 +1,10 @@
 import argparse
 
 import lightning as L
+from omegaconf import OmegaConf
 
-from benchmark.config_loader import ConfigLoader
-from benchmark.data_preparator import DataPreparator
 from benchmark.open_sr_strategy import OpenSRStrategy
+from benchmark.prepare_data import prepare_data
 from benchmark.s2flow_strategy import S2FlowStrategy
 from benchmark.swin2sr_strategy import Swin2SRStrategy
 
@@ -17,7 +17,7 @@ class Context:
         return self._strategy.execute()
 
 def init_parser():
-    parser = argparse.ArgumentParser(description="Run a benchmark with a specific model for super resolution.")
+    parser = argparse.ArgumentParser(description="Run a benchmark with all configured models.")
     parser.add_argument("-c", "--config", help="The configuration file for the benchmark setup.", type=str, required=False, default="benchmark/configs/config_model_benchmarks.yaml")
     return parser
 
@@ -40,9 +40,7 @@ def main():
     # Load configuration
     print(f"[Benchmark] Loading setup config: {arguments.config}", flush=True)
     
-    config_loader = ConfigLoader(arguments.config)
-    config_loader.load()
-    config = config_loader.yaml
+    config = OmegaConf.load(arguments.config)
 
     print(f"[Benchmark] Setting random seed: {config.testing_config.seed}", flush=True)
 
@@ -51,8 +49,7 @@ def main():
     # Prepare data
     print("[Benchmark] Preparing test data...", flush=True)
 
-    data_preparator = DataPreparator(config_loader)
-    data_loader = data_preparator.prepare_data()
+    data_loader = prepare_data(config)
 
     print(
         f"[Benchmark] Data ready: {len(data_loader.dataset)} samples, "

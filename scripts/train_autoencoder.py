@@ -21,7 +21,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
     parser.add_argument("-l", "--load", type=pathlib.Path)
-    parser.add_argument("-c", "--config", type=pathlib.Path, default="opensr_model/configs/config_autoencoder_s2.yaml")
+    parser.add_argument("-c", "--config", type=pathlib.Path, default="opensr_model/configs/config_autoencoder_dop20.yaml")
     args = parser.parse_args()
     log_name = pathlib.Path(str(args.config.name).split(".")[0] + "_" + friendlywords.generate(2, separator="-"))
 

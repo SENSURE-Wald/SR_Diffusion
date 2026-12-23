@@ -54,13 +54,13 @@ cond_stage_config:
 
 dataset_config:
   type: "single"
-  lr_dataset: 
+  hr_dataset: 
     data_path: "/big_storage/data/dop/HE"
     channels: [0, 1, 2, 3]
     rgb_channels: [0, 1, 2]
     file_type: "tif"
     image_size: [400, 400]
-    scaling: 3000
+    gain: 1
 
 training_config:
   batch_size: 4

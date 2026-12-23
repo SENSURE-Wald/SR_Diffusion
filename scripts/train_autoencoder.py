@@ -46,8 +46,8 @@ if __name__ == "__main__":
 
         return MultiSpectralDataset(**config_)
 
-    val_dataset = create_dop_split(config.dataset_config.lr_dataset, "val")
-    train_dataset = create_dop_split(config.dataset_config.lr_dataset, "train")
+    val_dataset = create_dop_split(config.dataset_config.hr_dataset, "val")
+    train_dataset = create_dop_split(config.dataset_config.hr_dataset, "train")
 
     train_dataloader = DataLoader(
         dataset=train_dataset,
